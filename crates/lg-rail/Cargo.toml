@@ -1,0 +1,10 @@
+[package]
+name = "lg-rail"
+description = "The Rail trait, the two-class ledger error and the shared retry policy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

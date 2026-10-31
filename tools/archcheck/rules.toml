@@ -1,0 +1,54 @@
+# Who may depend on whom: the one home for the dependency rules (P3, P6).
+# Checked in CI by archcheck.py. Every workspace package needs an entry here.
+#
+#   allow            workspace crates it may depend on (normal and build deps)
+#   dev_allow        extra workspace crates allowed as dev-dependencies
+#                    (lg-testkit is always allowed as a dev-dependency)
+#   forbid_external  external crates it must not depend on directly
+#   dev_only         true: may only ever be a dev-dependency of other crates
+
+[crates.lg-core]
+allow = []
+forbid_external = ["tokio", "async-std", "reqwest", "hyper", "axum", "sqlx", "postgres"]
+
+[crates.lg-rail]
+allow = ["lg-core"]
+
+[crates.lg-canton-api]
+allow = []
+
+[crates.lg-canton]
+allow = ["lg-core", "lg-rail", "lg-canton-api"]
+
+[crates.lg-store]
+allow = ["lg-core"]
+
+[crates.lg-engine]
+allow = ["lg-core", "lg-rail", "lg-store"]
+
+[crates.lg-api]
+allow = ["lg-core", "lg-engine"]
+
+[crates.lg-worker]
+allow = ["lg-core", "lg-engine"]
+
+[crates.lg-runtime]
+allow = ["lg-core", "lg-rail", "lg-canton", "lg-store", "lg-engine"]
+
+[crates.liquid-gate-api]
+allow = ["lg-runtime", "lg-api"]
+
+[crates.liquid-gate-worker]
+allow = ["lg-runtime", "lg-worker"]
+
+[crates.lg-testkit]
+allow = ["lg-core", "lg-rail", "lg-store"]
+dev_only = true
+
+[crates.lg-scenarios]
+allow = []
+dev_allow = ["lg-core", "lg-rail", "lg-canton", "lg-store", "lg-engine", "lg-api", "lg-worker", "lg-runtime"]
+
+# Features that must never be enabled through a normal (non-dev) dependency.
+[features]
+forbid_in_normal_deps = []

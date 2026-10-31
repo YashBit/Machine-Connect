@@ -1,0 +1,10 @@
+[package]
+name = "liquid-gate-worker"
+description = "The background worker: lg-runtime plus lg-worker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

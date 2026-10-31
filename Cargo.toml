@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "apps/*", "tests/testkit", "tests/scenarios"]
+
+# One home for versions, toolchain floor and lints (P3 DRY).
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+
+[workspace.dependencies]
+# Internal crates. Who may depend on whom: tools/archcheck/rules.toml (P6).
+lg-core = { path = "crates/lg-core" }
+lg-rail = { path = "crates/lg-rail" }
+lg-canton = { path = "crates/lg-canton" }
+lg-canton-api = { path = "crates/lg-canton-api" }
+lg-store = { path = "crates/lg-store" }
+lg-engine = { path = "crates/lg-engine" }
+lg-api = { path = "crates/lg-api" }
+lg-worker = { path = "crates/lg-worker" }
+lg-runtime = { path = "crates/lg-runtime" }
+lg-testkit = { path = "tests/testkit" }
+# External crates are added here by the milestone that first needs them,
+# at a version published at least 14 days earlier (CONTRIBUTING.md §5).
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"

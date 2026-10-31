@@ -1,0 +1,19 @@
+# Keeps dependencies current (P5). The cooldown waits for a release to age
+# before proposing it, so a freshly compromised version doesn't land here.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      rust:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14

@@ -1,0 +1,10 @@
+[package]
+name = "lg-canton"
+description = "The Canton rail: participant client, retry contract, token cache."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
