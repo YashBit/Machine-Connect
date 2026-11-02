@@ -1,0 +1,12 @@
+# C8's transfer-with-fee package, pinned (P5). Update the DAR and this file together.
+file:        transfer-with-fee-v119-0_0_1-d3b94754.dar
+package:     transfer-with-fee-v119
+version:     0.0.1
+package-id:  d3b947540d39a7bbf75fbd0879ab860464b34434c5092e59405b9a7277a617fc
+sdk:         3.4.10
+sha256:      8977549bfbc65d2e0819ddbb31fba8edbd19f3b9e4edd09c2e0ddfc37c23c7e2
+source:      C8's releases folder, received 2026-11-02
+in-use-on:   DevNet (wallet-backend configs/backend/devnet-main.json, template d3b94754…)
+modules:     Cantor8.SignedBatch, Cantor8.TransferWithFee, Cantor8.TransferWithFeeLib,
+             Cantor8.TransferWithFeeTypes (Daml source is inside the DAR)
+newer:       transfer-with-fee-v119-0.0.2-f19b7529 exists; not yet reviewed

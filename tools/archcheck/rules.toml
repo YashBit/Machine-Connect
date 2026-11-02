@@ -51,4 +51,4 @@ dev_allow = ["lg-core", "lg-rail", "lg-canton", "lg-store", "lg-engine", "lg-api
 
 # Features that must never be enabled through a normal (non-dev) dependency.
 [features]
-forbid_in_normal_deps = []
+forbid_in_normal_deps = ["lg-core/signer"]   # the backend never signs payments (rule 5)

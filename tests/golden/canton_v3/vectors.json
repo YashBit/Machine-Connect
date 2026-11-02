@@ -1,0 +1,209 @@
+{
+  "source": "wallet-backend tests/unit/test_signed_batch_intent.py: the vectors it shares with C8's contracts/contracts-test/daml/TestSignedBatch.daml, which verifies them on-ledger with DA.Crypto.Text.secp256k1",
+  "ported": "2026-11-02",
+  "public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a03420004a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102e7af12d6e07238e7d5f5f6e9d6a529833a30f7385075fd74029db8009a5ace9a",
+  "decimal_cases": [
+    {
+      "input": "10",
+      "show": "10.0"
+    },
+    {
+      "input": "1.5",
+      "show": "1.5"
+    },
+    {
+      "input": "0.0001",
+      "show": "0.0001"
+    },
+    {
+      "input": "15.000",
+      "show": "15.0"
+    },
+    {
+      "input": "0",
+      "show": "0.0"
+    },
+    {
+      "input": "1234567890123456789.0",
+      "show": "1234567890123456789.0"
+    },
+    {
+      "input": "9999999999999999999999999999",
+      "show": "9999999999999999999999999999.0"
+    },
+    {
+      "input": "0.00000000001",
+      "refused": true
+    },
+    {
+      "input": "1.00000000005",
+      "refused": true
+    },
+    {
+      "input": "10000000000000000000000000000",
+      "refused": true
+    }
+  ],
+  "cases": [
+    {
+      "name": "alice_leg1",
+      "fields": {
+        "sender": "alice",
+        "provider": "provider",
+        "registration_id": "alice-reg-1",
+        "receiver": "receiver1",
+        "amount": "10.0",
+        "instrument_admin": "dso-party",
+        "instrument_id": "Amulet",
+        "decimals": 10,
+        "fees": [],
+        "nonce": 0,
+        "expiry_micros": 4102444800000000,
+        "memo": ""
+      },
+      "expected_message": "c8/signed-batch/v3|alice|provider|alice-reg-1|receiver1|10.0|dso-party|Amulet||0|4102444800000000|",
+      "signature_der_hex": "304402207ff9b16eed62a27ba00ff3bc4539ee928934f0a4b4dc94cf31d4b8b8d70b31c502207e6c842edc6ab4236d7917ad4136dd201ac861d1620f3255fc3e1329ccc5d0fa",
+      "must_verify": true
+    },
+    {
+      "name": "alice_memo",
+      "fields": {
+        "sender": "alice",
+        "provider": "provider",
+        "registration_id": "alice-reg-1",
+        "receiver": "receiver1",
+        "amount": "10.0",
+        "instrument_admin": "dso-party",
+        "instrument_id": "Amulet",
+        "decimals": 10,
+        "fees": [],
+        "nonce": 0,
+        "expiry_micros": 4102444800000000,
+        "memo": "rent for september"
+      },
+      "expected_message": "c8/signed-batch/v3|alice|provider|alice-reg-1|receiver1|10.0|dso-party|Amulet||0|4102444800000000|rent for september",
+      "signature_der_hex": "30440220615177175818b02cdc8c4c243b4f0a80fc653eb43785d0d445849238af54c4330220298defd47516cd479b9a7a96e1dc145ebeb15b9872f53746df66c41d3fe885a8",
+      "must_verify": true
+    },
+    {
+      "name": "alice_memo_changed",
+      "fields": {
+        "sender": "alice",
+        "provider": "provider",
+        "registration_id": "alice-reg-1",
+        "receiver": "receiver1",
+        "amount": "10.0",
+        "instrument_admin": "dso-party",
+        "instrument_id": "Amulet",
+        "decimals": 10,
+        "fees": [],
+        "nonce": 0,
+        "expiry_micros": 4102444800000000,
+        "memo": "rent for october"
+      },
+      "signature_der_hex": "30440220615177175818b02cdc8c4c243b4f0a80fc653eb43785d0d445849238af54c4330220298defd47516cd479b9a7a96e1dc145ebeb15b9872f53746df66c41d3fe885a8",
+      "must_verify": false
+    },
+    {
+      "name": "memo_signature_without_memo",
+      "fields": {
+        "sender": "alice",
+        "provider": "provider",
+        "registration_id": "alice-reg-1",
+        "receiver": "receiver1",
+        "amount": "10.0",
+        "instrument_admin": "dso-party",
+        "instrument_id": "Amulet",
+        "decimals": 10,
+        "fees": [],
+        "nonce": 0,
+        "expiry_micros": 4102444800000000,
+        "memo": ""
+      },
+      "signature_der_hex": "30440220615177175818b02cdc8c4c243b4f0a80fc653eb43785d0d445849238af54c4330220298defd47516cd479b9a7a96e1dc145ebeb15b9872f53746df66c41d3fe885a8",
+      "must_verify": false
+    },
+    {
+      "name": "tampered_amount",
+      "fields": {
+        "sender": "alice",
+        "provider": "provider",
+        "registration_id": "alice-reg-1",
+        "receiver": "receiver1",
+        "amount": "11.0",
+        "instrument_admin": "dso-party",
+        "instrument_id": "Amulet",
+        "decimals": 10,
+        "fees": [],
+        "nonce": 0,
+        "expiry_micros": 4102444800000000,
+        "memo": ""
+      },
+      "signature_der_hex": "304402207ff9b16eed62a27ba00ff3bc4539ee928934f0a4b4dc94cf31d4b8b8d70b31c502207e6c842edc6ab4236d7917ad4136dd201ac861d1620f3255fc3e1329ccc5d0fa",
+      "must_verify": false
+    },
+    {
+      "name": "other_registration",
+      "fields": {
+        "sender": "alice",
+        "provider": "provider",
+        "registration_id": "alice-reg-2",
+        "receiver": "receiver1",
+        "amount": "10.0",
+        "instrument_admin": "dso-party",
+        "instrument_id": "Amulet",
+        "decimals": 10,
+        "fees": [],
+        "nonce": 0,
+        "expiry_micros": 4102444800000000,
+        "memo": ""
+      },
+      "signature_der_hex": "304402207ff9b16eed62a27ba00ff3bc4539ee928934f0a4b4dc94cf31d4b8b8d70b31c502207e6c842edc6ab4236d7917ad4136dd201ac861d1620f3255fc3e1329ccc5d0fa",
+      "must_verify": false
+    },
+    {
+      "name": "other_provider",
+      "fields": {
+        "sender": "alice",
+        "provider": "provider2",
+        "registration_id": "alice-reg-1",
+        "receiver": "receiver1",
+        "amount": "10.0",
+        "instrument_admin": "dso-party",
+        "instrument_id": "Amulet",
+        "decimals": 10,
+        "fees": [],
+        "nonce": 0,
+        "expiry_micros": 4102444800000000,
+        "memo": ""
+      },
+      "signature_der_hex": "304402207ff9b16eed62a27ba00ff3bc4539ee928934f0a4b4dc94cf31d4b8b8d70b31c502207e6c842edc6ab4236d7917ad4136dd201ac861d1620f3255fc3e1329ccc5d0fa",
+      "must_verify": false
+    },
+    {
+      "name": "fee_segment",
+      "fields": {
+        "sender": "alice",
+        "provider": "provider",
+        "registration_id": "alice-reg-1",
+        "receiver": "receiver1",
+        "amount": "10.0",
+        "instrument_admin": "dso-party",
+        "instrument_id": "Amulet",
+        "decimals": 10,
+        "fees": [
+          {
+            "admin": "dso-party",
+            "id": "Amulet",
+            "decimals": 10,
+            "amount": "0.01"
+          }
+        ],
+        "nonce": 0,
+        "expiry_micros": 4102444800000000,
+        "memo": ""
+      },
+      "expected_message": "c8/signed-batch/v3|alice|provider|alice-reg-1|receiver1|10.0|dso-party|Amulet|dso-party:Amulet:0.01|0|4102444800000000|"
+    }
+  ]
+}

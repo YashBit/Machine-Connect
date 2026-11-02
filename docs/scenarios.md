@@ -27,3 +27,25 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 
 | ID | Scenario | Level | Test | Status |
 |---|---|---|---|---|
+| AMT-01 | A valid decimal string parses to the exact base units | L0 | crates/lg-core/src/amount.rs | active |
+| AMT-02 | Malformed text is refused: sign, exponent, whitespace, leading zeros, non-ASCII digits | L0 | crates/lg-core/src/amount.rs | active |
+| AMT-03 | More precision than the instrument's decimals is refused, never rounded; trailing zeros are accepted | L0 | crates/lg-core/src/amount.rs | active |
+| AMT-04 | Amounts are never negative and never above 10^38 − 1 base units; at most 18 decimals | L0 | crates/lg-core/src/amount.rs | active |
+| AMT-05 | Plain and Daml renderings: `10` on the wire, `10.0` in the message | L0 | crates/lg-core/src/amount.rs | active |
+| AMT-06 | Rendering then parsing returns the same amount, for every amount and decimals (property) | L0 | crates/lg-core/tests/amount_properties.rs | active |
+| AMT-07 | Parsing never panics, whatever the input (property) | L0 | crates/lg-core/tests/amount_properties.rs | active |
+| AMT-08 | A payment amount must be above zero | L0 | crates/lg-core/src/amount.rs | active |
+| FLD-01 | Ids that are empty, too long or contain a forbidden character are refused; the memo may be empty and may contain the separator, but no control characters | L0 | crates/lg-core/src/canton_v3/fields.rs | active |
+| FLD-02 | The nonce fits Daml's Int; the expiry is above zero; a Canton instrument has at most 10 decimals | L0 | crates/lg-core/src/canton_v3/fields.rs | active |
+| FLD-03 | Fees render as `admin:id:amount` joined by commas (empty when none); at most 16 and at most one per instrument (as the ledger requires); instrument ids can't contain `:` or `,`, so every fee list renders uniquely | L0 | crates/lg-core/src/canton_v3/fields.rs | active |
+| MSG-01 | The message has the v3 field order and the Daml amount rendering | L0 | crates/lg-core/src/canton_v3/mod.rs | active |
+| MSG-02 | Two different payments never produce the same message (property) | L0 | crates/lg-core/tests/message_properties.rs | active |
+| MSG-03 | The message and decimal rendering match C8's Daml byte for byte (golden vectors) | L0 | crates/lg-core/tests/golden_canton_v3.rs | active |
+| SIG-01 | Signing is deterministic (RFC 6979) and always low-s | L0 | crates/lg-core/src/canton_v3/mod.rs | active |
+| SIG-02 | High-s signatures verify; Python's signatures verify in Rust; Rust's verify in Python (CI) | L0 | crates/lg-core/src/canton_v3/mod.rs, crates/lg-core/tests/interop_python.rs | active |
+| SIG-03 | Any change to the message, or another key, fails verification | L0 | crates/lg-core/src/canton_v3/mod.rs, crates/lg-core/tests/interop_python.rs | active |
+| SIG-04 | Malformed or oversized keys, signatures and secrets are refused without panicking | L0 | crates/lg-core/src/canton_v3/mod.rs | active |
+| SIG-05 | Public keys encode as DER SubjectPublicKeyInfo, byte for byte as Python does | L0 | crates/lg-core/src/canton_v3/mod.rs, crates/lg-core/tests/interop_python.rs | active |
+| SIG-06 | C8's Daml signatures verify, and fail on any change, exactly as on-ledger (golden vectors) | L0 | crates/lg-core/tests/golden_canton_v3.rs | active |
+| SCH-01 | The `SigningScheme` trait gives the same bytes and verdict as the scheme's own functions | L0 | crates/lg-core/src/canton_v3/mod.rs | active |
+| SEC-01 | The backend can't sign: `signer` is off by default, forbidden in normal dependencies (archcheck), and a signing key never prints | L0 | crates/lg-core/src/canton_v3/mod.rs, tools/archcheck/rules.toml | active |

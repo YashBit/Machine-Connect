@@ -18,6 +18,16 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --workspace --all-features
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python verifies a Rust signature (SIG-02)
+        run: |
+          pip install "cryptography>=46"
+          MSG='c8/signed-batch/v3|ci|interop check'
+          OUT=$(cargo run -q -p lg-core --features signer --example sign_v3 -- "$MSG")
+          python3 tools/interop/python_reference.py --verify \
+            "$(echo "$OUT" | sed -n 1p)" "$MSG" "$(echo "$OUT" | sed -n 3p)"
 
   architecture:
     runs-on: ubuntu-24.04
