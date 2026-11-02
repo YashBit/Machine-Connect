@@ -1,0 +1,67 @@
+{
+  "about": "Interop vectors from Python cryptography; see tools/interop/python_reference.py",
+  "secret_byte": 7,
+  "public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a03420004989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+  "cases": [
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-a::1220cccc|10.0|dso::1220dddd|Amulet|0.25|3|1761650000000000|Dataset licence | invoice 42",
+      "signature_der_hex": "30450221008eea735689cf7bf74b747a6fc0c21cede015cb6c88224bbe089536c8270a4c0a02200fc1647f83ff5a63db6ba61f7cb0a81de8a55c4d27766f1ca9d60e31d9046495",
+      "high_s": false
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-a::1220cccc|10.0|dso::1220dddd|Amulet|0.25|3|1761650000000000|Dataset licence | invoice 42",
+      "signature_der_hex": "30440220383e08db32489210c6ff4c95633e8cb2b59d5bf91b4c5b6939cc3f9896ad6ba702203294eeab06c3d1bf60d9c80e527271bf5188f41fa0ff86086109aa42f6a225df",
+      "high_s": false
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-a::1220cccc|10.0|dso::1220dddd|Amulet|0.25|3|1761650000000000|Dataset licence | invoice 42",
+      "signature_der_hex": "3046022100fcf1faace3d505fe9321b7318a7199f2fa31e5dfe1bfc8e37c550216dc41806c022100c3e1e51166cccf0622094186996fc5b9cdebeda221aedf1c20c55035f5e67860",
+      "high_s": true
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-a::1220cccc|10.0|dso::1220dddd|Amulet|0.25|3|1761650000000000|Dataset licence | invoice 42",
+      "signature_der_hex": "3045022100d25756c8a511abd34a070c2a1da8f330bb21bcae46fd1dab67b75b23be76780702200b60373cd30633c60755ccf2171c4f4fa7bb24b4d06fed9be81b314ce48e78fd",
+      "high_s": false
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-a::1220cccc|10.0|dso::1220dddd|Amulet|0.25|3|1761650000000000|Dataset licence | invoice 42",
+      "signature_der_hex": "3046022100855dc16e87886b40965217a1cccb9c55a62a567b473a90119a12b5db15f19ba8022100cdf9da6fb38da98720e8508670a0a731b2aba9c45a673b3471b4730c1d80161e",
+      "high_s": true
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-a::1220cccc|10.0|dso::1220dddd|Amulet|0.25|3|1761650000000000|Dataset licence | invoice 42",
+      "signature_der_hex": "30450220326d19fbf4688685bb46b59775abaa53e48338c1bb079108e5dcd3b37c9010e7022100c7709a6c2cb6b03ddfe9d92ee3465484996c15a614ff32044a108d5194cb2d88",
+      "high_s": true
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-b::1220eeee|0.0000000001|dso::1220dddd|Amulet|0.0|4|1761650000000000|unicode memo: café ✓",
+      "signature_der_hex": "304402205b4795bb1b4bf47b349fcd0040900acba68b4aba277cda5b925e489250a18d77022010a32e08930e158d7dda4e5f77fe3c7a59594e4ad8f724022704f1bcc2842190",
+      "high_s": false
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-b::1220eeee|0.0000000001|dso::1220dddd|Amulet|0.0|4|1761650000000000|unicode memo: café ✓",
+      "signature_der_hex": "3045022100dd72557bc25840ba6c859be7314dab2e446329de83ba72b01cb26c90a4c0041202201aa6a941e9661f05f7204e0301f5ae0393b7f45b1078e742e821fd1620276da0",
+      "high_s": false
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-b::1220eeee|0.0000000001|dso::1220dddd|Amulet|0.0|4|1761650000000000|unicode memo: café ✓",
+      "signature_der_hex": "30450221009c6453bc1cdbe801b5c3bef4d6a79bea28c0a8e46957d668d1ac4aa3fd027cd402205b795f5cb30aa12260446e3f7c7fc3e32f25aa878a88aea707da4218e324db58",
+      "high_s": false
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-b::1220eeee|0.0000000001|dso::1220dddd|Amulet|0.0|4|1761650000000000|unicode memo: café ✓",
+      "signature_der_hex": "3045022071368d884e60048ede22a5935c4607042a4a351e70d2aaf53ff58086c79c8c5c022100c626063c92cfd8aa851e4e85fd096cd3318fb1c87f1a9d14fdb866686f52b0e8",
+      "high_s": true
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-b::1220eeee|0.0000000001|dso::1220dddd|Amulet|0.0|4|1761650000000000|unicode memo: café ✓",
+      "signature_der_hex": "304502205b0ba16d41f3416443822df8a226db22e846bdee0ca40f4e5e8ead6fc64d78eb022100da19293eb5aff4b8303c2ece7f90dc073eb3e0cb41fbf6a5e7c5f0d13a0c31a1",
+      "high_s": true
+    },
+    {
+      "message": "c8/signed-batch/v3|org-1::1220aaaa|c8-validator::1220bbbb|reg-0001|vendor-b::1220eeee|0.0000000001|dso::1220dddd|Amulet|0.0|4|1761650000000000|unicode memo: café ✓",
+      "signature_der_hex": "3046022100b7b037b61891f850473cddd4aa4d88c2cbb49180c1ec63c1b857078935d24371022100ca9e183b2b00ea1815f242b66a022a0ef1ebf9bad49f56ea468c2f1100640d0e",
+      "high_s": true
+    }
+  ]
+}

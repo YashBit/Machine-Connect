@@ -1,3 +1,15 @@
-//! Pure domain: amounts, ids and signing schemes shared by every crate.
+//! lg-core: the pure domain every Liquid Gate crate shares.
 //!
-//! Placeholder: see this crate's README.md for its job and the milestone that builds it.
+//! - [`amount`]: amounts as integer base units, with strict parsing and rendering.
+//! - [`canton_v3`]: C8's signed-batch v3 message, its typed fields, keys and signatures.
+//! - [`scheme`]: the [`SigningScheme`] seam a second rail's scheme plugs into.
+//!
+//! No I/O, no clocks, no floats (enforced: `tools/archcheck/rules.toml`). Agent-side
+//! signing exists only with the `signer` feature, which a backend build never enables.
+
+pub mod amount;
+pub mod canton_v3;
+pub mod scheme;
+
+pub use amount::{Amount, AmountError, Decimals, MAX_DECIMALS, MAX_UNITS, PositiveAmount};
+pub use scheme::{SchemeId, SigningScheme, VerifyError};
