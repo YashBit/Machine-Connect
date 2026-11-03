@@ -1,3 +1,20 @@
-//! The Rail trait, the two-class ledger error and the shared retry policy.
+//! lg-rail: what every ledger looks like from above (BUILD_README §2 "Rails", §6).
 //!
-//! Placeholder: see this crate's README.md for its job and the milestone that builds it.
+//! - [`error`]: [`LedgerError`], the two outcomes of a failed ledger call.
+//! - [`retry`]: [`RetryPolicy`] and [`with_retries`], when a failed call may repeat.
+//! - [`rail`]: the [`Rail`] trait, and the [`Batch`] and [`Delegation`] it works with.
+//!
+//! Every rail must also pass the conformance suite in `lg-testkit`. This crate never
+//! knows a chain's transport: `lg-canton` (and later `lg-arc`) map their HTTP calls
+//! and errors onto these types. It does no I/O and reads no clock.
+
+pub mod error;
+pub mod rail;
+pub mod retry;
+
+pub use error::{LedgerError, RejectionKind, UnknownKind};
+pub use rail::{
+    Batch, BatchError, BatchId, Committed, ContractRef, Delegation, IntentRef, LedgerPosition, Leg,
+    MAX_LEGS, Rail, RailId, SignedPayment,
+};
+pub use retry::{Call, CallKind, Decision, PolicyError, RetryPolicy, with_retries};
