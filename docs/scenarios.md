@@ -75,3 +75,11 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | FAK-03 | FakeRail: an injected rejection moves nothing | L2 | tests/testkit/tests/fake_rail.rs | active |
 | FAK-04 | FakeRail: an injected read failure fails once | L2 | tests/testkit/tests/fake_rail.rs | active |
 | FAK-05 | FakeRail: the sender cannot pay itself (C8's "Sender cannot be receiver") | L2 | tests/testkit/tests/fake_rail.rs | active |
+| CER-01 | Timeouts, lost connections and 5xx are unknown; Canton's `UNAVAILABLE` is unknown and never retried; Canton's `DEADLINE_EXCEEDED` is unknown whatever the HTTP status | L0 | crates/lg-canton/src/error.rs | active |
+| CER-02 | Busy causes (sequencer backpressure or overload, not sequenced in time, mediator timeout, no synchronizer) are definite rejections, retried for every call | L0 | crates/lg-canton/src/error.rs | active |
+| CER-03 | `CONTRACT_NOT_FOUND` is a stale contract, even on a 404; a bare 404 is not found | L0 | crates/lg-canton/src/error.rs | active |
+| CER-04 | 400 and 422 are invalid requests, or ledger rules when Canton says `FAILED_PRECONDITION`; 401 and 403 are unauthorized; 409 is a conflict, retried only on opt-in; any other 4xx is unknown | L0 | crates/lg-canton/src/error.rs | active |
+| CER-05 | "Already submitted" (`DUPLICATE_COMMAND`, `SUBMISSION_ALREADY_IN_FLIGHT`) is unknown, even on a 409 | L0 | crates/lg-canton/src/error.rs | active |
+| CER-06 | When Canton says `definiteAnswer: false`, the answer is never a rejection; a definite answer never turns a 5xx into one | L0 | crates/lg-canton/src/error.rs | active |
+| CER-07 | Only a 4xx can be a definite rejection, and any status and body map without panicking (property) | L0 | crates/lg-canton/src/error.rs | active |
+| CER-08 | The detail names the status and Canton's code and cause, else the body's message or text; Canton's body is read only when it has a code and a cause | L0 | crates/lg-canton/src/error.rs | active |
