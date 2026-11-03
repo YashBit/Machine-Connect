@@ -49,7 +49,7 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | SIG-06 | C8's Daml signatures verify, and fail on any change, exactly as on-ledger (golden vectors) | L0 | crates/lg-core/tests/golden_canton_v3.rs | active |
 | SCH-01 | The `SigningScheme` trait gives the same bytes and verdict as the scheme's own functions | L0 | crates/lg-core/src/canton_v3/mod.rs | active |
 | SEC-01 | The backend can't sign: `signer` is off by default, forbidden in normal dependencies (archcheck), and a signing key never prints | L0 | crates/lg-core/src/canton_v3/mod.rs, tools/archcheck/rules.toml | active |
-| LER-01 | Every failed ledger call is exactly one of two outcomes, and the outcome alone says whether money may be released | L0 | crates/lg-rail/src/error.rs | active |
+| LER-01 | Every failed ledger call is exactly one of two outcomes, and the outcome alone says whether money may be released; its kind can be read back | L0 | crates/lg-rail/src/error.rs | active |
 | LER-02 | Error details are bounded, cut on a character boundary, so a huge response can't flood logs or the database | L0 | crates/lg-rail/src/error.rs | active |
 | LER-03 | "Already submitted" is an unknown outcome, never a rejection; "busy" is a rejection (nothing committed) | L0 | crates/lg-rail/src/error.rs | active |
 | RTY-01 | A definite rejection is not retried, except a busy ledger, or a 409 when the call opts in (party allocation) | L0 | crates/lg-rail/src/retry.rs | active |
@@ -75,3 +75,35 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | FAK-03 | FakeRail: an injected rejection moves nothing | L2 | tests/testkit/tests/fake_rail.rs | active |
 | FAK-04 | FakeRail: an injected read failure fails once | L2 | tests/testkit/tests/fake_rail.rs | active |
 | FAK-05 | FakeRail: the sender cannot pay itself (C8's "Sender cannot be receiver") | L2 | tests/testkit/tests/fake_rail.rs | active |
+| CER-01 | Timeouts, lost connections and 5xx are unknown; Canton's `UNAVAILABLE` is unknown and never retried; Canton's `DEADLINE_EXCEEDED` is unknown whatever the HTTP status | L0 | crates/lg-canton/src/error.rs | active |
+| CER-02 | Busy causes (sequencer backpressure or overload, not sequenced in time, mediator timeout, no synchronizer) are definite rejections, retried for every call | L0 | crates/lg-canton/src/error.rs | active |
+| CER-03 | `CONTRACT_NOT_FOUND` is a stale contract, even on a 404; a bare 404 is not found | L0 | crates/lg-canton/src/error.rs | active |
+| CER-04 | 400 and 422 are invalid requests, or ledger rules when Canton says `FAILED_PRECONDITION`; 401 and 403 are unauthorized; 409 is a conflict, retried only on opt-in; any other 4xx is unknown; a request that was never sent is an invalid request | L0 | crates/lg-canton/src/error.rs | active |
+| CER-05 | "Already submitted" (`DUPLICATE_COMMAND`, `SUBMISSION_ALREADY_IN_FLIGHT`) is unknown, even on a 409 | L0 | crates/lg-canton/src/error.rs | active |
+| CER-06 | When Canton says `definiteAnswer: false`, the answer is never a rejection; a definite answer never turns a 5xx into one | L0 | crates/lg-canton/src/error.rs | active |
+| CER-07 | Only a 4xx can be a definite rejection, and any status and body map without panicking (property) | L0 | crates/lg-canton/src/error.rs | active |
+| CER-08 | The detail names the status and Canton's code and cause, else the body's message or text; Canton's body is read only when it has a code and a cause | L0 | crates/lg-canton/src/error.rs | active |
+| CLI-01 | A success returns the body as JSON, text or bytes | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-02 | Every attempt carries the current token; a caller's own `Authorization` header replaces it | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-03 | Reads retry server errors, timeouts and lost connections as the policy allows, waiting each ceiling in between | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-04 | 400, 403, 404, Canton's `UNAVAILABLE` and an unknown failed precondition are not retried; a 409 only on opt-in; a busy ledger is | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-05 | A write the participant doesn't deduplicate is never sent again after an unknown outcome | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-06 | A 401 fetches a fresh token and tries once more, for any call; a second 401 is a definite rejection | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-07 | The method, path, query, headers, body and timeout reach the transport unchanged | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-08 | Without a token nothing is sent | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-09 | A success whose JSON can't be read is an unknown outcome | L0 | crates/lg-canton/src/client.rs | active |
+| TOK-01 | A token is reused until 30 s before it expires, then fetched again | L0 | crates/lg-canton/src/auth.rs | active |
+| TOK-02 | When many callers need a fresh token at once, one fetches it and the others wait for it | L0 | crates/lg-canton/src/auth.rs | active |
+| TOK-03 | Invalidating forgets the token, so the next call fetches a fresh one | L0 | crates/lg-canton/src/auth.rs | active |
+| TOK-04 | Failing to get a token is a definite rejection: busy when the identity provider is unreachable or failing, unauthorized when it refuses; nothing is cached | L0 | crates/lg-canton/src/auth.rs | active |
+| TOK-05 | The client-credentials grant posts its form fields to the token path, without an `Authorization` header, and reads the token and its lifetime | L0 | crates/lg-canton/src/auth.rs | active |
+| TOK-06 | Tokens and client secrets never appear in debug output or error details | L0 | crates/lg-canton/src/auth.rs | active |
+| NET-01 | A call reaches the participant with the token, query, headers and JSON body | L3 | crates/lg-canton/tests/l3_http.rs | active |
+| NET-02 | A server error is retried over real HTTP, then succeeds | L3 | crates/lg-canton/tests/l3_http.rs | active |
+| NET-03 | Canton's error bodies map end to end: a busy ledger is retried even for a write; `UNAVAILABLE` is unknown and not retried | L3 | crates/lg-canton/tests/l3_http.rs | active |
+| NET-04 | A participant that answers too slowly is a timeout: outcome unknown | L3 | crates/lg-canton/tests/l3_http.rs | active |
+| NET-05 | Nothing listening is a lost connection: outcome unknown | L3 | crates/lg-canton/tests/l3_http.rs | active |
+| NET-06 | A request that can't be built is never sent: a definite rejection | L3 | crates/lg-canton/tests/l3_http.rs | active |
+| NET-07 | A Keycloak token is fetched once, reused across calls, and refreshed after a 401 | L3 | crates/lg-canton/tests/l3_http.rs | active |
+| NET-08 | The wait between attempts is random and below the ceiling | L0 | crates/lg-canton/src/http.rs | active |
+| LNT-01 | The LocalNet participant answers with our token and runs Canton 3.4 (run on demand) | L4 | crates/lg-canton/tests/l4_localnet.rs | active |

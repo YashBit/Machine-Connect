@@ -1,10 +1,30 @@
 # lg-canton
 
-**Job:** the Canton adapter. Participant JSON Ledger API v2 client, the retry and error
-contract (BUILD_README §3.1), Keycloak token cache, party allocation, delegation
-create and archive, the grouped transfer. Implements `Rail`.
+**Job:** the Canton rail. Talks to C8's participant over the JSON Ledger API v2, so
+nothing above it ever sees HTTP, Canton error text or Daml.
 
-**Must never:** touch the database, make business decisions, or invent a third failure
-class. Nothing but `lg-runtime` may depend on it.
+**Must never:** hold a key that can move an organisation's funds; decide on its own
+whether a failed call may be repeated (`lg-rail`'s retry policy decides); print a token
+or a client secret; depend on anything above `lg-rail`. Only `lg-runtime` names this
+crate (checked by `tools/archcheck`).
 
-**Built in:** milestone 2 (client), 4, 5, 7 (commands). **Tested at:** L3, L4.
+**Built in:** milestone 3 (the client). `Rail` for Canton arrives with the milestones
+that use it: reading delegations with registration (6), the grouped transfer with the
+drain (8).
+**Tested at:** L0 (each module's logic), L3 (the real HTTP stack against a mock
+participant and a mock Keycloak), L4 (a smoke test on LocalNet, run on demand).
+**Scenarios:** CER, CLI, TOK, NET, LNT in `docs/scenarios.md`.
+
+| Module | One job | Ported from (wallet-backend) |
+|---|---|---|
+| `error` | What a failed call means: every Canton failure as a `LedgerError` | `common/services/ledger/error.py` (`from_exception`), `signed_batch/drain.py` (`definitive_rejection`) |
+| `client` | One call with auth and retries: the current token on every attempt, one fresh token after a 401, retries through `lg_rail::with_retries`. No I/O of its own: it works over the `Transport`, `TokenSource` and `Sleeper` seams | `common/services/ledger/ledger_api_base_client.py` (`request`) |
+| `http` | Moving bytes: `reqwest` behind `Transport` (plain HTTP for now), the jittered wait behind `Sleeper`, default timeouts | `ledger_api_base_client.py` (`create`), `ledger_api/client.py` (submission timeouts) |
+| `auth` | When to fetch a token (`TokenCache`: reuse until 30 s before expiry, one refresher at a time) and how (`ClientCredentials`: Keycloak's client-credentials grant, over the same `Transport`) | `common/services/idp/auth_headers_manager.py` |
+
+`ParticipantClient` names the production combination. Wiring it from configuration is
+`lg-runtime`'s job.
+
+Not ported yet: the client's short-circuit callback (no caller in the files we have;
+party allocation in milestone 5 may need it); metrics and logging (they arrive with
+tracing); TLS (with DevNet, milestone 10).
