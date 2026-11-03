@@ -22,8 +22,9 @@
 //!   attempt.
 //! - A success whose JSON can't be read is an unknown outcome, not a success.
 //! - The HTTP library sits behind [`Transport`], tokens behind [`TokenSource`] and the
-//!   backoff wait behind [`Sleeper`]. Production plugs in `reqwest`, the Keycloak cache
-//!   and a jittered sleep; tests plug in scripts.
+//!   backoff wait behind [`Sleeper`]. Production plugs in `crate::http` (`reqwest`, a
+//!   jittered sleep) and `crate::auth` (the Keycloak cache); tests plug in scripts. This
+//!   module does no I/O of its own.
 //!
 //! Not ported yet: the short-circuit callback (no caller in the wallet-backend files we
 //! have uses it; party allocation in milestone 5 may), and the metrics and logging
@@ -65,7 +66,16 @@ impl Method {
     }
 }
 
-/// One call to the participant, before the auth header is added.
+/// A request body.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Body {
+    /// JSON, sent as `application/json`: every Ledger API call.
+    Json(Value),
+    /// Form fields, sent as `application/x-www-form-urlencoded`: the token endpoint.
+    Form(Vec<(String, String)>),
+}
+
+/// One HTTP call, before the auth header is added.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     /// The HTTP method.
@@ -76,8 +86,8 @@ pub struct Request {
     pub query: Vec<(String, String)>,
     /// Extra headers. One named `Authorization` replaces the token's.
     pub headers: Vec<(String, String)>,
-    /// The JSON body, if any.
-    pub json: Option<Value>,
+    /// The body, if any.
+    pub body: Option<Body>,
     /// A timeout for this call only, if it needs one other than the transport's default.
     pub timeout: Option<Duration>,
 }
@@ -90,7 +100,7 @@ impl Request {
             path: path.into(),
             query: Vec::new(),
             headers: Vec::new(),
-            json: None,
+            body: None,
             timeout: None,
         }
     }
@@ -103,7 +113,14 @@ impl Request {
     /// A POST request with a JSON body.
     pub fn post(path: impl Into<String>, json: Value) -> Self {
         let mut request = Request::new(Method::Post, path);
-        request.json = Some(json);
+        request.body = Some(Body::Json(json));
+        request
+    }
+
+    /// A POST request with form fields.
+    pub fn post_form(path: impl Into<String>, fields: Vec<(String, String)>) -> Self {
+        let mut request = Request::new(Method::Post, path);
+        request.body = Some(Body::Form(fields));
         request
     }
 
@@ -167,7 +184,7 @@ pub struct TransportError {
     pub detail: String,
 }
 
-/// Sends one HTTP request to the participant.
+/// Sends one HTTP request to one server: the participant, or the identity provider.
 pub trait Transport: Send + Sync {
     /// Sends `request` with exactly `headers` (the auth header included). An answer of
     /// any status is `Ok`; only getting no answer at all is `Err`.
@@ -287,38 +304,10 @@ fn headers_with_auth(request: &Request, token: &str) -> Vec<(String, String)> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::test_support::{Answer, Scripted, canton_body, lost, ok_json, status};
     use lg_rail::RejectionKind;
     use serde_json::json;
-    use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
-
-    type Answer = Result<Response, TransportError>;
-    type Sent = (Request, Vec<(String, String)>);
-
-    /// A scripted participant: answers in order, then 200 `{"ok": true}`.
-    #[derive(Clone, Default)]
-    struct Ledger(Arc<Mutex<(VecDeque<Answer>, Vec<Sent>)>>);
-
-    impl Ledger {
-        fn sent(&self) -> Vec<Sent> {
-            self.0.lock().unwrap().1.clone()
-        }
-
-        fn calls(&self) -> usize {
-            self.0.lock().unwrap().1.len()
-        }
-    }
-
-    impl Transport for Ledger {
-        async fn send(&self, request: &Request, headers: &[(String, String)]) -> Answer {
-            let mut state = self.0.lock().unwrap();
-            state.1.push((request.clone(), headers.to_vec()));
-            state
-                .0
-                .pop_front()
-                .unwrap_or_else(|| Ok(ok_json(json!({"ok": true}))))
-        }
-    }
 
     /// A token cache: `tok-1`, `tok-2`, … each time it is invalidated.
     #[derive(Clone, Default)]
@@ -367,39 +356,16 @@ mod tests {
         }
     }
 
-    fn client(answers: Vec<Answer>) -> (Client<Ledger, Tokens, Waits>, Ledger, Tokens, Waits) {
-        let ledger = Ledger::default();
-        ledger.0.lock().unwrap().0.extend(answers);
+    fn client(answers: Vec<Answer>) -> (Client<Scripted, Tokens, Waits>, Scripted, Tokens, Waits) {
+        let ledger = Scripted::answering(answers);
         let tokens = Tokens::default();
         let waits = Waits::default();
         let client = Client::new(ledger.clone(), tokens.clone(), waits.clone());
         (client, ledger, tokens, waits)
     }
 
-    fn ok_json(body: Value) -> Response {
-        Response {
-            status: 200,
-            body: body.to_string().into_bytes(),
-        }
-    }
-
-    fn status(code: u16, body: &str) -> Answer {
-        Ok(Response {
-            status: code,
-            body: body.as_bytes().to_vec(),
-        })
-    }
-
     fn canton(code: u16, canton_code: &str, cause: &str) -> Answer {
-        let body = json!({"code": canton_code, "cause": cause, "context": {}, "errorCategory": 0});
-        status(code, &body.to_string())
-    }
-
-    fn lost(failure: TransportFailure) -> Answer {
-        Err(TransportError {
-            failure,
-            detail: "no answer".to_owned(),
-        })
+        status(code, &canton_body(canton_code, cause))
     }
 
     fn policy(attempts: u32) -> RetryPolicy {
@@ -409,22 +375,6 @@ mod tests {
             Duration::from_secs(10),
         )
         .unwrap()
-    }
-
-    fn rejected_as(error: &LedgerError) -> Option<RejectionKind> {
-        if let LedgerError::DefinitelyRejected { kind, .. } = error {
-            Some(*kind)
-        } else {
-            None
-        }
-    }
-
-    fn unknown_as(error: &LedgerError) -> Option<UnknownKind> {
-        if let LedgerError::OutcomeUnknown { kind, .. } = error {
-            Some(*kind)
-        } else {
-            None
-        }
     }
 
     /// The values of every `Authorization` header sent.
@@ -505,7 +455,7 @@ mod tests {
             .send(&get(), Call::read(), &RetryPolicy::DEFAULT)
             .await
             .unwrap_err();
-        assert_eq!(unknown_as(&error), Some(UnknownKind::ServerError));
+        assert_eq!(error.unknown_kind(), Some(UnknownKind::ServerError));
         assert_eq!(ledger.calls(), 3);
         assert_eq!(
             *waits.0.lock().unwrap(),
@@ -549,7 +499,7 @@ mod tests {
             .send(&get(), Call::read(), &RetryPolicy::DEFAULT)
             .await
             .unwrap_err();
-        assert_eq!(unknown_as(&error), Some(UnknownKind::Timeout));
+        assert_eq!(error.unknown_kind(), Some(UnknownKind::Timeout));
         assert_eq!(ledger.calls(), 3);
 
         // wallet-backend: test_mixed_errors_across_retries.
@@ -576,7 +526,7 @@ mod tests {
                 .send(&get(), Call::read(), &RetryPolicy::DEFAULT)
                 .await
                 .unwrap_err();
-            assert_eq!(rejected_as(&error), Some(kind), "{code}");
+            assert_eq!(error.rejection_kind(), Some(kind), "{code}");
             assert_eq!(ledger.calls(), 1, "{code}");
         }
 
@@ -663,7 +613,7 @@ mod tests {
             .send(&get(), Call::read(), &RetryPolicy::DEFAULT)
             .await
             .unwrap_err();
-        assert_eq!(rejected_as(&error), Some(RejectionKind::Unauthorized));
+        assert_eq!(error.rejection_kind(), Some(RejectionKind::Unauthorized));
         assert_eq!(ledger.calls(), 2);
 
         // Safe even for a write without deduplication: a 401 did no work.
@@ -693,6 +643,7 @@ mod tests {
         let (sent, headers) = &all[0];
         assert_eq!(sent, &request);
         assert_eq!(sent.method.as_str(), "POST");
+        assert!(matches!(sent.body, Some(Body::Json(_))));
         assert!(headers.contains(&("X-Trace".to_owned(), "abc".to_owned())));
     }
 
@@ -715,7 +666,7 @@ mod tests {
             .json(&get(), Call::read(), &RetryPolicy::ONCE)
             .await
             .unwrap_err();
-        assert_eq!(unknown_as(&error), Some(UnknownKind::Other));
+        assert_eq!(error.unknown_kind(), Some(UnknownKind::Other));
         assert!(!error.nothing_happened());
     }
 }

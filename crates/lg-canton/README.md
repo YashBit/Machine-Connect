@@ -1,27 +1,30 @@
 # lg-canton
 
-**Job:** the Canton rail. Talks to C8's participant over the JSON Ledger API v2 and
-implements `lg-rail`'s `Rail` trait, so nothing above it ever sees HTTP, Canton error
-text or Daml.
+**Job:** the Canton rail. Talks to C8's participant over the JSON Ledger API v2, so
+nothing above it ever sees HTTP, Canton error text or Daml.
 
 **Must never:** hold a key that can move an organisation's funds; decide on its own
-whether a failed call may be repeated (`lg-rail`'s retry policy decides); depend on
-anything above `lg-rail`. Only `lg-runtime` names this crate (checked by
-`tools/archcheck`).
+whether a failed call may be repeated (`lg-rail`'s retry policy decides); print a token
+or a client secret; depend on anything above `lg-rail`. Only `lg-runtime` names this
+crate (checked by `tools/archcheck`).
 
-**Built in:** milestone 3. **Tested at:** L0 (error mapping, client logic over a scripted
-transport), L3 (the real HTTP transport against a mock participant), L4 (the `Rail`
-conformance suite on LocalNet).
-**Scenarios:** CER and CLI in `docs/scenarios.md`, more as the milestone lands.
+**Built in:** milestone 3 (the client). `Rail` for Canton arrives with the milestones
+that use it: reading delegations with registration (6), the grouped transfer with the
+drain (8).
+**Tested at:** L0 (each module's logic), L3 (the real HTTP stack against a mock
+participant and a mock Keycloak), L4 (a smoke test on LocalNet, run on demand).
+**Scenarios:** CER, CLI, TOK, NET, LNT in `docs/scenarios.md`.
 
-| Module | Gives you | Ported from (wallet-backend) |
+| Module | One job | Ported from (wallet-backend) |
 |---|---|---|
-| `error` | `from_http`, `from_transport`: every Canton failure as a `LedgerError` | `common/services/ledger/error.py` (`from_exception`), `signed_batch/drain.py` (`definitive_rejection`) |
-| `client` | `Client::send` / `json`: the current token on every attempt, one fresh token after a 401, retries through `lg_rail::with_retries`; the `Transport`, `TokenSource` and `Sleeper` seams | `common/services/ledger/ledger_api_base_client.py` |
-| transport (next) | `reqwest` behind `Transport`; the jittered sleep behind `Sleeper`; default timeouts | `ledger_api_base_client.py` (`create`), `ledger_api/client.py` |
-| `auth` (next) | The Keycloak token cache behind `TokenSource`: refresh 30 s before expiry, one refresher at a time | `common/services/idp/auth_headers_manager.py` |
-| `rail` (next) | `Rail` for Canton: `delegation()` from the active contracts, `submit()` as one grouped transfer | `common/services/signed_batch/ledger.py`, `common/services/ledger/tx_types/transfer/signed_batch_gtwf.py` |
+| `error` | What a failed call means: every Canton failure as a `LedgerError` | `common/services/ledger/error.py` (`from_exception`), `signed_batch/drain.py` (`definitive_rejection`) |
+| `client` | One call with auth and retries: the current token on every attempt, one fresh token after a 401, retries through `lg_rail::with_retries`. No I/O of its own: it works over the `Transport`, `TokenSource` and `Sleeper` seams | `common/services/ledger/ledger_api_base_client.py` (`request`) |
+| `http` | Moving bytes: `reqwest` behind `Transport` (plain HTTP for now), the jittered wait behind `Sleeper`, default timeouts | `ledger_api_base_client.py` (`create`), `ledger_api/client.py` (submission timeouts) |
+| `auth` | When to fetch a token (`TokenCache`: reuse until 30 s before expiry, one refresher at a time) and how (`ClientCredentials`: Keycloak's client-credentials grant, over the same `Transport`) | `common/services/idp/auth_headers_manager.py` |
+
+`ParticipantClient` names the production combination. Wiring it from configuration is
+`lg-runtime`'s job.
 
 Not ported yet: the client's short-circuit callback (no caller in the files we have;
-party allocation in milestone 5 may need it), and its metrics and logging (they arrive
-with tracing).
+party allocation in milestone 5 may need it); metrics and logging (they arrive with
+tracing); TLS (with DevNet, milestone 10).

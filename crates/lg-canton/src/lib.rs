@@ -1,20 +1,35 @@
-//! lg-canton: the Canton rail (BUILD_README §3.1 and §6, milestone 3).
+//! lg-canton: the Canton rail (BUILD_README §3.1 and §6).
 //!
-//! It talks to C8's participant over the JSON Ledger API v2 and implements `lg-rail`'s
-//! `Rail` trait, so nothing above it ever sees HTTP, Canton error text or Daml.
+//! It talks to C8's participant over the JSON Ledger API v2, so nothing above it ever
+//! sees HTTP or Canton's error text. Each module has one job:
 //!
-//! - [`error`]: every failed call as a [`lg_rail::LedgerError`]
-//!   ([`error::from_http`], [`error::from_transport`]).
-//! - [`client`]: one call to the participant with auth and retries, over the
-//!   [`Transport`], [`TokenSource`] and [`Sleeper`] seams.
+//! - [`error`]: what a failed call means, as a [`lg_rail::LedgerError`].
+//! - [`client`]: one call with auth and retries. Pure logic over three seams:
+//!   [`Transport`], [`TokenSource`], [`Sleeper`].
+//! - [`http`]: the production transport (`reqwest`) and the jittered wait.
+//! - [`auth`]: the token cache and the Keycloak client-credentials grant.
 //!
-//! Still to come in milestone 3: the `reqwest` transport and jittered sleep, the
-//! Keycloak token cache, and `Rail` for Canton.
+//! Milestone 3 builds these. `Rail` for Canton arrives with the milestones that use
+//! it: reading delegations with registration (6), the grouped transfer with the
+//! drain (8).
 
+pub mod auth;
 pub mod client;
 pub mod error;
+pub mod http;
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod test_support;
+
+pub use auth::{ClientCredentials, FreshToken, StaticToken, TokenCache, TokenFetcher};
 pub use client::{
-    Client, Method, Request, Response, Sleeper, TokenSource, Transport, TransportError,
+    Body, Client, Method, Request, Response, Sleeper, TokenSource, Transport, TransportError,
 };
 pub use error::{CantonError, TransportFailure};
+pub use http::{HttpTransport, JitterSleeper, Timeouts};
+
+/// The client as production wires it: `reqwest` to the participant, tokens from
+/// Keycloak's client-credentials grant (over `reqwest` too), jittered waits.
+pub type ParticipantClient =
+    Client<HttpTransport, TokenCache<ClientCredentials<HttpTransport>>, JitterSleeper>;

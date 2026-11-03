@@ -129,16 +129,20 @@ pub enum TransportFailure {
     Timeout,
     /// The connection failed, or dropped before a full answer arrived.
     ConnectionLost,
+    /// The request couldn't be built (a bad header, an unusable URL), so it never left.
+    NotSent,
 }
 
-/// A transport failure as a [`LedgerError`]. Always *outcome unknown*: the request may
-/// have reached the participant.
+/// A transport failure as a [`LedgerError`]: *outcome unknown*, since the request may
+/// have reached the participant, unless it was never sent.
 pub fn from_transport(failure: TransportFailure, detail: &str) -> LedgerError {
-    let kind = match failure {
-        TransportFailure::Timeout => UnknownKind::Timeout,
-        TransportFailure::ConnectionLost => UnknownKind::ConnectionLost,
-    };
-    LedgerError::unknown(kind, detail)
+    match failure {
+        TransportFailure::Timeout => LedgerError::unknown(UnknownKind::Timeout, detail),
+        TransportFailure::ConnectionLost => {
+            LedgerError::unknown(UnknownKind::ConnectionLost, detail)
+        }
+        TransportFailure::NotSent => LedgerError::rejected(RejectionKind::InvalidRequest, detail),
+    }
 }
 
 /// A non-success HTTP answer from the participant as a [`LedgerError`]. `status` is the
@@ -255,33 +259,13 @@ fn describe(status: u16, canton: Option<&CantonError>, body: &str) -> String {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::test_support::canton_body;
     use lg_rail::{Call, Decision, RetryPolicy};
     use proptest::prelude::*;
     use serde_json::json;
 
-    /// A Canton error body, as wallet-backend's tests build one (`canton_err`).
-    fn canton_body(code: &str, cause: &str) -> String {
-        json!({"code": code, "cause": cause, "context": {}, "errorCategory": 0}).to_string()
-    }
-
     fn canton(status: u16, code: &str, cause: &str) -> LedgerError {
         from_http(status, &canton_body(code, cause))
-    }
-
-    fn rejected_as(error: &LedgerError) -> Option<RejectionKind> {
-        if let LedgerError::DefinitelyRejected { kind, .. } = error {
-            Some(*kind)
-        } else {
-            None
-        }
-    }
-
-    fn unknown_as(error: &LedgerError) -> Option<UnknownKind> {
-        if let LedgerError::OutcomeUnknown { kind, .. } = error {
-            Some(*kind)
-        } else {
-            None
-        }
     }
 
     /// Whether `lg-rail`'s default policy retries `call` after this first failure.
@@ -298,7 +282,7 @@ mod tests {
         for status in [500, 502, 503, 504] {
             let error = from_http(status, "Internal Server Error");
             assert_eq!(
-                unknown_as(&error),
+                error.unknown_kind(),
                 Some(UnknownKind::ServerError),
                 "{status}"
             );
@@ -307,17 +291,17 @@ mod tests {
         }
         // wallet-backend: test_read_timeout_is_retried, test_connect_timeout_is_retried.
         let timeout = from_transport(TransportFailure::Timeout, "read timed out");
-        assert_eq!(unknown_as(&timeout), Some(UnknownKind::Timeout));
+        assert_eq!(timeout.unknown_kind(), Some(UnknownKind::Timeout));
         assert!(retried(Call::read(), &timeout));
         let lost = from_transport(TransportFailure::ConnectionLost, "connection reset");
-        assert_eq!(unknown_as(&lost), Some(UnknownKind::ConnectionLost));
+        assert_eq!(lost.unknown_kind(), Some(UnknownKind::ConnectionLost));
     }
 
     #[test]
     fn cer_01_canton_unavailable_and_deadlines_are_unknown_whatever_the_status() {
         // wallet-backend: test_grpc_unavailable_not_retried.
         let unavailable = canton(503, "UNAVAILABLE", "Service shutting down");
-        assert_eq!(unknown_as(&unavailable), Some(UnknownKind::Unavailable));
+        assert_eq!(unavailable.unknown_kind(), Some(UnknownKind::Unavailable));
         assert!(!retried(Call::read(), &unavailable));
         // Canton's deadline is unknown even on a 4xx.
         let by_value = json!({
@@ -326,11 +310,11 @@ mod tests {
         })
         .to_string();
         assert_eq!(
-            unknown_as(&from_http(400, &by_value)),
+            from_http(400, &by_value).unknown_kind(),
             Some(UnknownKind::Timeout)
         );
         assert_eq!(
-            unknown_as(&canton(504, "DEADLINE_EXCEEDED", "timed out")),
+            canton(504, "DEADLINE_EXCEEDED", "timed out").unknown_kind(),
             Some(UnknownKind::Timeout)
         );
     }
@@ -341,7 +325,7 @@ mod tests {
         for cause in BUSY_CAUSES {
             // A gRPC status name, with the error id at the start of the cause.
             let error = canton(400, "FAILED_PRECONDITION", &format!("{cause}(domain123)"));
-            assert_eq!(rejected_as(&error), Some(RejectionKind::Busy), "{cause}");
+            assert_eq!(error.rejection_kind(), Some(RejectionKind::Busy), "{cause}");
             assert!(retried(Call::deduplicated_write(), &error), "{cause}");
             assert!(
                 retried(Call::undeduplicated_write(), &error),
@@ -349,7 +333,7 @@ mod tests {
             );
             // A decoded Canton error: the error id is the code.
             let error = canton(400, cause, "the ledger is busy");
-            assert_eq!(rejected_as(&error), Some(RejectionKind::Busy), "{cause}");
+            assert_eq!(error.rejection_kind(), Some(RejectionKind::Busy), "{cause}");
         }
     }
 
@@ -360,14 +344,14 @@ mod tests {
             "NOT_FOUND",
             "CONTRACT_NOT_FOUND(11,abc): Contract could not be found",
         );
-        assert_eq!(rejected_as(&error), Some(RejectionKind::StaleContract));
+        assert_eq!(error.rejection_kind(), Some(RejectionKind::StaleContract));
         let error = canton(404, "CONTRACT_NOT_FOUND", "Contract could not be found");
-        assert_eq!(rejected_as(&error), Some(RejectionKind::StaleContract));
+        assert_eq!(error.rejection_kind(), Some(RejectionKind::StaleContract));
         let error = from_http(400, "CONTRACT_NOT_FOUND: 00ab");
-        assert_eq!(rejected_as(&error), Some(RejectionKind::StaleContract));
+        assert_eq!(error.rejection_kind(), Some(RejectionKind::StaleContract));
         // wallet-backend: test_404_raises_not_found_error.
         let missing = from_http(404, "error");
-        assert_eq!(rejected_as(&missing), Some(RejectionKind::NotFound));
+        assert_eq!(missing.rejection_kind(), Some(RejectionKind::NotFound));
         assert!(!retried(Call::read(), &missing));
     }
 
@@ -375,19 +359,19 @@ mod tests {
     fn cer_04_client_errors_are_definite_and_not_retried() {
         // wallet-backend: test_400_not_retried, test_401_not_retried, test_403_not_retried.
         assert_eq!(
-            rejected_as(&from_http(400, "error")),
+            from_http(400, "error").rejection_kind(),
             Some(RejectionKind::InvalidRequest)
         );
         assert_eq!(
-            rejected_as(&from_http(422, "error")),
+            from_http(422, "error").rejection_kind(),
             Some(RejectionKind::InvalidRequest)
         );
         assert_eq!(
-            rejected_as(&from_http(401, "error")),
+            from_http(401, "error").rejection_kind(),
             Some(RejectionKind::Unauthorized)
         );
         assert_eq!(
-            rejected_as(&from_http(403, "error")),
+            from_http(403, "error").rejection_kind(),
             Some(RejectionKind::Unauthorized)
         );
         for status in [400, 401, 403, 404, 422] {
@@ -398,12 +382,12 @@ mod tests {
         }
         // wallet-backend: test_409_not_retried_by_default, test_409_retried_when_retry_on_conflict_enabled.
         let conflict = from_http(409, "error");
-        assert_eq!(rejected_as(&conflict), Some(RejectionKind::Conflict));
+        assert_eq!(conflict.rejection_kind(), Some(RejectionKind::Conflict));
         assert!(!retried(Call::read(), &conflict));
         assert!(retried(Call::read().retrying_conflicts(), &conflict));
         // wallet-backend: test_grpc_failed_precondition_unknown_cause_not_retried.
         let other = canton(400, "FAILED_PRECONDITION", "SOME_OTHER_CAUSE");
-        assert_eq!(rejected_as(&other), Some(RejectionKind::LedgerRule));
+        assert_eq!(other.rejection_kind(), Some(RejectionKind::LedgerRule));
         assert!(!retried(Call::deduplicated_write(), &other));
         // A decoded Daml failure: the gRPC status comes from grpcCodeValue (9).
         let assertion = json!({
@@ -412,13 +396,16 @@ mod tests {
         })
         .to_string();
         assert_eq!(
-            rejected_as(&from_http(400, &assertion)),
+            from_http(400, &assertion).rejection_kind(),
             Some(RejectionKind::LedgerRule)
         );
+        // A request that was never sent is the one transport failure that is definite.
+        let unsent = from_transport(TransportFailure::NotSent, "invalid header name");
+        assert_eq!(unsent.rejection_kind(), Some(RejectionKind::InvalidRequest));
         // Statuses outside the drain's list stay unknown and are never retried.
         for status in [405, 413, 429] {
             let error = from_http(status, "error");
-            assert_eq!(unknown_as(&error), Some(UnknownKind::Other), "{status}");
+            assert_eq!(error.unknown_kind(), Some(UnknownKind::Other), "{status}");
             assert!(!retried(Call::read(), &error), "{status}");
         }
     }
@@ -434,7 +421,11 @@ mod tests {
                 ),
                 canton(409, cause, "already submitted"),
             ] {
-                assert_eq!(unknown_as(&error), Some(UnknownKind::Duplicate), "{cause}");
+                assert_eq!(
+                    error.unknown_kind(),
+                    Some(UnknownKind::Duplicate),
+                    "{cause}"
+                );
                 assert!(!error.nothing_happened(), "{cause}");
                 assert!(!retried(Call::deduplicated_write(), &error), "{cause}");
             }
@@ -452,9 +443,9 @@ mod tests {
         };
         let not_definite = from_http(400, &body(false));
         assert!(!not_definite.nothing_happened());
-        assert_eq!(unknown_as(&not_definite), Some(UnknownKind::Other));
+        assert_eq!(not_definite.unknown_kind(), Some(UnknownKind::Other));
         assert_eq!(
-            rejected_as(&from_http(400, &body(true))),
+            from_http(400, &body(true)).rejection_kind(),
             Some(RejectionKind::Busy)
         );
         // A definite answer never turns a server error into a rejection.
@@ -464,7 +455,7 @@ mod tests {
         })
         .to_string();
         assert_eq!(
-            unknown_as(&from_http(500, &server)),
+            from_http(500, &server).unknown_kind(),
             Some(UnknownKind::ServerError)
         );
     }

@@ -115,6 +115,22 @@ impl LedgerError {
         matches!(self, LedgerError::DefinitelyRejected { .. })
     }
 
+    /// The rejection's kind when the ledger certainly did nothing; `None` otherwise.
+    pub fn rejection_kind(&self) -> Option<RejectionKind> {
+        match self {
+            LedgerError::DefinitelyRejected { kind, .. } => Some(*kind),
+            LedgerError::OutcomeUnknown { .. } => None,
+        }
+    }
+
+    /// Why the outcome is unknown; `None` when the ledger certainly did nothing.
+    pub fn unknown_kind(&self) -> Option<UnknownKind> {
+        match self {
+            LedgerError::OutcomeUnknown { kind, .. } => Some(*kind),
+            LedgerError::DefinitelyRejected { .. } => None,
+        }
+    }
+
     /// The detail text.
     pub fn detail(&self) -> &str {
         match self {
@@ -182,6 +198,16 @@ mod tests {
         let unknown = LedgerError::unknown(UnknownKind::Timeout, "read timed out");
         assert!(rejected.nothing_happened() && may_release(&rejected));
         assert!(!unknown.nothing_happened() && !may_release(&unknown));
+    }
+
+    #[test]
+    fn ler_01_the_kind_can_be_read_back() {
+        let rejected = LedgerError::rejected(RejectionKind::Busy, "backpressure");
+        assert_eq!(rejected.rejection_kind(), Some(RejectionKind::Busy));
+        assert_eq!(rejected.unknown_kind(), None);
+        let unknown = LedgerError::unknown(UnknownKind::Duplicate, "already submitted");
+        assert_eq!(unknown.unknown_kind(), Some(UnknownKind::Duplicate));
+        assert_eq!(unknown.rejection_kind(), None);
     }
 
     #[test]
