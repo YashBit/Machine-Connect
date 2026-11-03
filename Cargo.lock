@@ -359,6 +359,7 @@ dependencies = [
  "lg-rail",
  "proptest",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -83,3 +83,12 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | CER-06 | When Canton says `definiteAnswer: false`, the answer is never a rejection; a definite answer never turns a 5xx into one | L0 | crates/lg-canton/src/error.rs | active |
 | CER-07 | Only a 4xx can be a definite rejection, and any status and body map without panicking (property) | L0 | crates/lg-canton/src/error.rs | active |
 | CER-08 | The detail names the status and Canton's code and cause, else the body's message or text; Canton's body is read only when it has a code and a cause | L0 | crates/lg-canton/src/error.rs | active |
+| CLI-01 | A success returns the body as JSON, text or bytes | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-02 | Every attempt carries the current token; a caller's own `Authorization` header replaces it | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-03 | Reads retry server errors, timeouts and lost connections as the policy allows, waiting each ceiling in between | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-04 | 400, 403, 404, Canton's `UNAVAILABLE` and an unknown failed precondition are not retried; a 409 only on opt-in; a busy ledger is | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-05 | A write the participant doesn't deduplicate is never sent again after an unknown outcome | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-06 | A 401 fetches a fresh token and tries once more, for any call; a second 401 is a definite rejection | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-07 | The method, path, query, headers, body and timeout reach the transport unchanged | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-08 | Without a token nothing is sent | L0 | crates/lg-canton/src/client.rs | active |
+| CLI-09 | A success whose JSON can't be read is an unknown outcome | L0 | crates/lg-canton/src/client.rs | active |

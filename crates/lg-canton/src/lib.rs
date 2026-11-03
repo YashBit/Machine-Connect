@@ -5,10 +5,16 @@
 //!
 //! - [`error`]: every failed call as a [`lg_rail::LedgerError`]
 //!   ([`error::from_http`], [`error::from_transport`]).
+//! - [`client`]: one call to the participant with auth and retries, over the
+//!   [`Transport`], [`TokenSource`] and [`Sleeper`] seams.
 //!
-//! Still to come in milestone 3: the HTTP client with its retries, the Keycloak token
-//! cache, and `Rail` for Canton.
+//! Still to come in milestone 3: the `reqwest` transport and jittered sleep, the
+//! Keycloak token cache, and `Rail` for Canton.
 
+pub mod client;
 pub mod error;
 
+pub use client::{
+    Client, Method, Request, Response, Sleeper, TokenSource, Transport, TransportError,
+};
 pub use error::{CantonError, TransportFailure};
