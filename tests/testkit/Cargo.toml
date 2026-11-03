@@ -1,10 +1,21 @@
 [package]
 name = "lg-testkit"
-description = "Shared test tools: FakeRail, Postgres harness, builders, fault injection."
+description = "Shared test tools: FakeRail, the rail conformance suite, and later the Postgres harness."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[dependencies]
+# Verification only. Test agents sign with k256 directly (src/agent_key.rs), so this
+# crate never switches on lg-core's `signer` feature (decision D15, tools/archcheck).
+lg-core.workspace = true
+lg-rail.workspace = true
+hex.workspace = true
+k256.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
 
 [lints]
 workspace = true

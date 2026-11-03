@@ -49,3 +49,29 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | SIG-06 | C8's Daml signatures verify, and fail on any change, exactly as on-ledger (golden vectors) | L0 | crates/lg-core/tests/golden_canton_v3.rs | active |
 | SCH-01 | The `SigningScheme` trait gives the same bytes and verdict as the scheme's own functions | L0 | crates/lg-core/src/canton_v3/mod.rs | active |
 | SEC-01 | The backend can't sign: `signer` is off by default, forbidden in normal dependencies (archcheck), and a signing key never prints | L0 | crates/lg-core/src/canton_v3/mod.rs, tools/archcheck/rules.toml | active |
+| LER-01 | Every failed ledger call is exactly one of two outcomes, and the outcome alone says whether money may be released | L0 | crates/lg-rail/src/error.rs | active |
+| LER-02 | Error details are bounded, cut on a character boundary, so a huge response can't flood logs or the database | L0 | crates/lg-rail/src/error.rs | active |
+| LER-03 | "Already submitted" is an unknown outcome, never a rejection; "busy" is a rejection (nothing committed) | L0 | crates/lg-rail/src/error.rs | active |
+| RTY-01 | A definite rejection is not retried, except a busy ledger, or a 409 when the call opts in (party allocation) | L0 | crates/lg-rail/src/retry.rs | active |
+| RTY-02 | A write without deduplication never repeats an unknown outcome | L0 | crates/lg-rail/src/retry.rs | active |
+| RTY-03 | Reads, prepares and deduplicated writes retry timeouts, lost connections and server errors up to the limit; never "unavailable" or "duplicate"; busy rejections retry for every call | L0 | crates/lg-rail/src/retry.rs | active |
+| RTY-04 | Wait ceilings follow wallet-backend's `loop_backoff`, min(10 s, 0.5 s × 2^n), without overflow; bad policies are refused when built | L0 | crates/lg-rail/src/retry.rs | active |
+| RTY-05 | The retry loop returns the first success or the last error, and sleeps each ceiling in between | L0 | crates/lg-rail/src/retry.rs | active |
+| BAT-01 | A batch has at least one leg and at most 50 | L0 | crates/lg-rail/src/rail.rs | active |
+| BAT-02 | One organisation per batch | L0 | crates/lg-rail/src/rail.rs | active |
+| BAT-03 | No intent appears twice in a batch | L0 | crates/lg-rail/src/rail.rs | active |
+| BAT-04 | A registration's legs carry consecutive nonces, in order | L0 | crates/lg-rail/src/rail.rs | active |
+| BAT-05 | Contract refs, intent refs and batch ids are checked when built | L0 | crates/lg-rail/src/rail.rs | active |
+| CNF-01 | A valid batch commits; the delegation's nonce moves by one and its contract is recreated | L2 | tests/testkit/src/conformance.rs, tests/testkit/tests/fake_rail.rs | active |
+| CNF-02 | A wrong nonce is definitely rejected and changes nothing | L2 | tests/testkit/src/conformance.rs, tests/testkit/tests/fake_rail.rs | active |
+| CNF-03 | A signature from another key is definitely rejected and changes nothing | L2 | tests/testkit/src/conformance.rs, tests/testkit/tests/fake_rail.rs | active |
+| CNF-04 | Resubmitting a committed batch never executes again and never reports "definitely rejected" | L2 | tests/testkit/src/conformance.rs, tests/testkit/tests/fake_rail.rs | active |
+| CNF-05 | A revoked delegation is gone, and a payment naming its old contract is rejected as stale | L2 | tests/testkit/src/conformance.rs, tests/testkit/tests/fake_rail.rs | active |
+| CNF-06 | A batch is all or nothing: one bad leg rejects it and the good legs don't execute | L2 | tests/testkit/src/conformance.rs, tests/testkit/tests/fake_rail.rs | active |
+| CNF-07 | Legs of one delegation chain inside a batch, in nonce order | L2 | tests/testkit/src/conformance.rs, tests/testkit/tests/fake_rail.rs | active |
+| CNF-08 | An expired payment is definitely rejected | L2 | tests/testkit/src/conformance.rs, tests/testkit/tests/fake_rail.rs | active |
+| FAK-01 | FakeRail: an answer lost after commit still moved the money; the nonce shows it; a retry is a duplicate | L2 | tests/testkit/tests/fake_rail.rs | active |
+| FAK-02 | FakeRail: an answer lost before commit moved nothing, and the batch can go again | L2 | tests/testkit/tests/fake_rail.rs | active |
+| FAK-03 | FakeRail: an injected rejection moves nothing | L2 | tests/testkit/tests/fake_rail.rs | active |
+| FAK-04 | FakeRail: an injected read failure fails once | L2 | tests/testkit/tests/fake_rail.rs | active |
+| FAK-05 | FakeRail: the sender cannot pay itself (C8's "Sender cannot be receiver") | L2 | tests/testkit/tests/fake_rail.rs | active |
