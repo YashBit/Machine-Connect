@@ -107,7 +107,7 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | NET-07 | A Keycloak token is fetched once, reused across calls, and refreshed after a 401 | L3 | crates/lg-canton/tests/l3_http.rs | active |
 | NET-08 | The wait between attempts is random and below the ceiling | L0 | crates/lg-canton/src/http.rs | active |
 | LNT-01 | The LocalNet participant answers with our token and runs Canton 3.4 (run on demand) | L4 | crates/lg-canton/tests/l4_localnet.rs | active |
-| MIG-01 | The baseline migration applies to an empty Postgres 18 in one transaction | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| MIG-01 | The baseline migration applies to an empty Postgres 18 and creates every table | L1 | crates/lg-store/tests/l1_invariants.rs | active |
 | MIG-02 | The migrations are numbered 1, 2, 3… without gaps and each runs in a transaction; the first is the baseline | L0 | crates/lg-store/src/lib.rs | active |
 | OWN-01 | No row can point at another organisation's agent, rail account, delegation, receiver, budget, intent or submission | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
 | RAL-01 | A rail column holds only a known rail; an intent's rail equals its receiver's, instrument's and delegation's | L1 | crates/lg-store/tests/l1_invariants.rs | pending |

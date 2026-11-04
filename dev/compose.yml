@@ -1,0 +1,24 @@
+# The local Postgres for development and the L1 tests. CI starts the same file.
+# Start: docker compose -f dev/compose.yml up -d --wait   (more in dev/README.md)
+# Its settings live in dev/local.env, the one home for them.
+name: liquid-gate
+
+services:
+  postgres:
+    image: postgres:18
+    env_file: local.env
+    ports:
+      # This machine only: the password is a placeholder, so never expose it.
+      - "127.0.0.1:55432:5432"
+    volumes:
+      # Postgres 18's image keeps its data under /var/lib/postgresql.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, so the server only counts as ready after its first-start setup.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pgdata:

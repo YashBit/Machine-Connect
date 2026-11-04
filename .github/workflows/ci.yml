@@ -16,6 +16,10 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Postgres for the L1 tests (dev/compose.yml, settings in dev/local.env)
+        run: |
+          docker compose -f dev/compose.yml up -d --wait
+          grep -E '^[A-Z_]+=' dev/local.env >> "$GITHUB_ENV"
       - name: Test
         run: cargo test --workspace --all-features
       - uses: actions/setup-python@v5
