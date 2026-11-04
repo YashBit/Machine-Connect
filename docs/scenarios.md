@@ -108,6 +108,7 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | NET-08 | The wait between attempts is random and below the ceiling | L0 | crates/lg-canton/src/http.rs | active |
 | LNT-01 | The LocalNet participant answers with our token and runs Canton 3.4 (run on demand) | L4 | crates/lg-canton/tests/l4_localnet.rs | active |
 | MIG-01 | The baseline migration applies to an empty Postgres 18 in one transaction | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| MIG-02 | The migrations are numbered 1, 2, 3… without gaps and each runs in a transaction; the first is the baseline | L0 | crates/lg-store/src/lib.rs | active |
 | OWN-01 | No row can point at another organisation's agent, rail account, delegation, receiver, budget, intent or submission | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
 | RAL-01 | A rail column holds only a known rail; an intent's rail equals its receiver's, instrument's and delegation's | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
 | RAL-02 | One live rail account per organisation per rail; a ledger account belongs to one organisation; a failed one can be retried | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
@@ -128,3 +129,6 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | JOB-01 | One job per kind and request; a processing job holds a lease and no other does; attempts never pass the maximum | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
 | KEY-01 | An API key is stored only as a unique 32-byte HMAC; a request nonce is accepted once per agent | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
 | DEC-01 | An admitted decision names its intent and no reason; a refused one names a reason and no intent | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| DBE-01 | Each kind of database refusal is its own `Rule` (taken, unmatched, invalid, illegal move, immutable), and the engine can test for a named rule | L0 | crates/lg-store/src/error.rs | active |
+| DBE-02 | A rolled-back transaction is safe to retry; a lost connection or a commit of unknown outcome is unavailable (fail closed); anything else is a bug | L0 | crates/lg-store/src/error.rs | active |
+| DBE-03 | Every constraint the code names is defined in the migration | L0 | crates/lg-store/src/error.rs | active |

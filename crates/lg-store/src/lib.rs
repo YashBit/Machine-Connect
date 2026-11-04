@@ -1,3 +1,51 @@
-//! Postgres: baseline migration, repositories, invariants.
+//! lg-store: the Postgres side of Liquid Gate (BUILD_README §4).
 //!
-//! Placeholder: see this crate's README.md for its job and the milestone that builds it.
+//! - `migrations/0001_baseline.sql`: every table, with every invariant written as a
+//!   constraint or a trigger, so the database itself refuses what must never happen
+//!   (P1): a second payment under one idempotency key, two live intents on one nonce,
+//!   a hold settled twice, a status move the state machine doesn't allow.
+//! - [`MIGRATOR`]: those migrations, embedded at compile time. `lg-runtime` runs it at
+//!   start-up; the L1 tests run it on each fresh database.
+//! - [`error`]: what a refusal means, as a [`StoreError`] the engine can act on.
+//!
+//! The repositories (reading and writing each table) arrive next, one group at a time.
+//!
+//! Rules this crate keeps: it never holds a transaction open across a ledger call
+//! (BUILD_README §5 rule 2); amounts never become floats (rule 4); and it holds no
+//! business rule beyond the invariants (P4: `lg-engine` decides).
+
+use sqlx::migrate::Migrator;
+
+pub mod error;
+
+pub use error::{Rule, StoreError, constraint};
+
+/// Every migration in `migrations/`, embedded at compile time. A migration never
+/// changes once it is merged into `skeleton`; a later change is a new migration.
+pub static MIGRATOR: Migrator = sqlx::migrate!();
+
+#[cfg(test)]
+mod tests {
+    use super::MIGRATOR;
+
+    #[test]
+    fn mig_02_migrations_are_numbered_without_gaps_and_each_runs_in_a_transaction() {
+        let mut count: i64 = 0;
+        for migration in MIGRATOR.iter() {
+            count += 1;
+            assert_eq!(
+                migration.version, count,
+                "{} is out of sequence",
+                migration.description
+            );
+            assert!(
+                !migration.no_tx,
+                "{} must run in a transaction",
+                migration.description
+            );
+        }
+        assert!(count >= 1, "no migrations found");
+        let first = MIGRATOR.iter().next().map(|m| m.description.to_string());
+        assert_eq!(first.as_deref(), Some("baseline"));
+    }
+}
