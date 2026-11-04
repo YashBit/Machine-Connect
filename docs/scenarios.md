@@ -107,3 +107,24 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | NET-07 | A Keycloak token is fetched once, reused across calls, and refreshed after a 401 | L3 | crates/lg-canton/tests/l3_http.rs | active |
 | NET-08 | The wait between attempts is random and below the ceiling | L0 | crates/lg-canton/src/http.rs | active |
 | LNT-01 | The LocalNet participant answers with our token and runs Canton 3.4 (run on demand) | L4 | crates/lg-canton/tests/l4_localnet.rs | active |
+| MIG-01 | The baseline migration applies to an empty Postgres 18 in one transaction | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| OWN-01 | No row can point at another organisation's agent, rail account, delegation, receiver, budget, intent or submission | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| RAL-01 | A rail column holds only a known rail; an intent's rail equals its receiver's, instrument's and delegation's | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| RAL-02 | One live rail account per organisation per rail; a ledger account belongs to one organisation; a failed one can be retried | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| INS-01 | An instrument has at most 18 decimals; a Canton one at most 10, an admin party and no `:` or `,` in its id; one row per ledger instrument | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| AGT-01 | One live delegation per agent per rail; a registration id is used once per rail; an intent's delegation belongs to its own agent | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| BUD-01 | One budget per agent per instrument; its limits are above zero and the per-payment limit is within the daily limit | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| INT-01 | One agent can't store two intents under one idempotency key | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| INT-02 | Two live intents can't share a delegation and nonce; once one is executed or dropped, the nonce can be signed again | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| INT-03 | An intent's signed fields never change once stored; its amount is above zero and its memo 1–1024 bytes | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| INT-04 | A pending intent names no batch; a draining or executed one does; a dropped one has a reason; a settled one has a time | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| FEE-01 | An intent signs at most 16 fees, at most one per instrument, each above zero and on the intent's rail; they never change | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| STM-01 | Every status starts in its first state and moves only along the state machines of BUILD_README §4; any other move is refused, by name | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| HLD-01 | A budget hold is posted or voided at most once; it uses only its own agent's budget, at most once per budget per intent | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| APP-01 | Budget holds and settlements, intent fees, the transaction log and decisions refuse updates and deletes | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| RSV-01 | A holding has at most one live reservation; a released holding can be reserved again, a consumed or replaced one never; reservations are Canton only | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| SUB-01 | Every move of a submission lands in the transaction log, chained by the status it came from | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| SUB-02 | A Canton submission can't reach preflight without its offset bound; an Arc one always has its relayer, account nonce and hash; one Arc transaction per relayer nonce | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| JOB-01 | One job per kind and request; a processing job holds a lease and no other does; attempts never pass the maximum | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| KEY-01 | An API key is stored only as a unique 32-byte HMAC; a request nonce is accepted once per agent | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
+| DEC-01 | An admitted decision names its intent and no reason; a refused one names a reason and no intent | L1 | crates/lg-store/tests/l1_invariants.rs | pending |
