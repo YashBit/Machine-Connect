@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the contracts in spec/ (milestone 5, scenarios API-01..03 and API-10).
+"""Checks the contracts in spec/ (milestone 5, scenarios API-01..03, API-10 and API-12).
 
 agent-tools.json (model and SDK), reasons.json (every refusal) and api.openapi.json
 (SDK and backend) must be well formed and consistent with each other and with
@@ -172,11 +172,50 @@ def api_10_every_worked_case_in_the_http_api_matches_its_schemas() -> None:
     assert cases >= 10, "every route has worked cases"
 
 
+def all_refs(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "$ref":
+                yield value
+            else:
+                yield from all_refs(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from all_refs(item)
+
+
+def api_12_every_route_is_built_or_planned_and_only_organisations_send_an_api_key() -> None:
+    schemas = API["components"]["schemas"]
+    for target in all_refs(API):
+        assert target.removeprefix("#/components/schemas/") in schemas, f"dangling $ref {target}"
+    built = planned = 0
+    for path, method, operation in operations():
+        name = f"{method.upper()} {path}"
+        # /healthz is built but has no body to compare, so no worked cases.
+        has_cases = "x-cases" in operation or path == "/healthz"
+        milestone = operation.get("x-milestone")
+        assert has_cases != (milestone is not None), f"{name}: either worked cases (built) or x-milestone (planned)"
+        if has_cases:
+            built += 1
+            # The agent's routes: payments and requests are signed with the agent's own key.
+            assert not operation.get("security"), f"{name}: an agent's host never holds an API key"
+        else:
+            planned += 1
+            assert isinstance(milestone, int) and milestone > 5, f"{name}: names the milestone that builds it"
+            sign_up = path == "/v1/organisations"
+            needs_key = operation.get("security") == [{"organisation_api_key": []}]
+            assert needs_key != sign_up, f"{name}: organisation routes need the API key; sign-up needs an invite"
+        for code, response in operation["responses"].items():
+            assert code.isdigit(), f"{name}: {code}"
+    assert built >= 4 and planned >= 8, (built, planned)
+
+
 CHECKS = [
     api_01_the_model_sees_exactly_pay_and_payment_status_with_closed_inputs,
     api_02_amounts_and_memos_follow_lg_cores_rules,
     api_03_every_reason_is_unique_well_formed_and_says_nothing_was_paid,
     api_10_every_worked_case_in_the_http_api_matches_its_schemas,
+    api_12_every_route_is_built_or_planned_and_only_organisations_send_an_api_key,
 ]
 
 
@@ -192,8 +231,9 @@ def main() -> int:
         print(f"spec_check: {failed} of {len(CHECKS)} checks failed")
         return 1
     cases = sum(len(op.get("x-cases", [])) for _, _, op in operations())
-    print(f"spec_check: {len(TOOLS['tools'])} tools, {len(REASONS['reasons'])} reasons and "
-          f"{cases} HTTP cases are consistent")
+    planned = sum("x-milestone" in op for _, _, op in operations())
+    print(f"spec_check: {len(TOOLS['tools'])} tools, {len(REASONS['reasons'])} reasons, "
+          f"{cases} HTTP cases and {planned} planned routes are consistent")
     return 0
 
 

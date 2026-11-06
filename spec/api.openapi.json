@@ -3,7 +3,7 @@
   "info": {
     "title": "Liquid Gate API",
     "version": "0.1.0",
-    "description": "The contract between the agent's SDK and Liquid Gate (milestone 5). The one home for routes, bodies and status codes. tools/spec_check.py checks every case under x-cases against the schemas, and lg-api's test api_11 sends every case through the real routes. Reason codes come from spec/reasons.json; the model never sees this API, only the tools in spec/agent-tools.json."
+    "description": "The contract between Liquid Gate and its callers (milestone 5). The one home for routes, bodies and status codes. Two kinds of caller: the agent's SDK (fees, payments, status), whose payments and requests are signed with the agent's key; and the organisation's software (sign-up, ledger account, agents, revocation), which sends its API key. Routes with x-cases are built: tools/spec_check.py checks every case against the schemas and lg-api's test api_11 sends each through the real routes. Routes with x-milestone are planned: their shape is fixed here and the named milestone builds them. Reason codes come from spec/reasons.json; the model never sees this API, only spec/agent-tools.json."
   },
   "paths": {
     "/healthz": {
@@ -547,6 +547,679 @@
           }
         ]
       }
+    },
+    "/v1/organisations": {
+      "post": {
+        "summary": "Sign-up. Creates the organisation and its first API key, shown once and stored only as an HMAC. v0.1 is a testbed, so sign-up needs an invite from Liquid Gate.",
+        "x-milestone": 6,
+        "security": [],
+        "responses": {
+          "201": {
+            "description": "The organisation and its first API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignUp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "unauthenticated: the invite is wrong or used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUpRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/rail-accounts": {
+      "post": {
+        "summary": "Opens the organisation's account on a rail. On Canton: Liquid Gate prepares an external party for the organisation's own Ed25519 key and answers with a signing request; the party id ends with that key's fingerprint, so only that key ever controls it.",
+        "x-milestone": 6,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The account, pending, with the signing request to sign.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RailAccount"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: this organisation already has a live account on this rail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RailAccountRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/rail-accounts/{rail_account_id}": {
+      "get": {
+        "summary": "The account's status: pending until the ledger confirms it.",
+        "x-milestone": 6,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RailAccount"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "rail_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/v1/agents": {
+      "post": {
+        "summary": "Registers an agent: its public key (made by `liquidgate agent init` on the agent's machine; the private key never leaves it), its budget and its receivers. Answers with the signing request for the delegation (C8's SignedTransferDelegation): the organisation's one signature per agent.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The agent, pending, with the signing request to sign.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: this agent already has a live delegation on this rail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRegistration"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{agent_id}": {
+      "get": {
+        "summary": "The agent's status: pending until its delegation is on the ledger, then active, or revoked.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/revoke": {
+      "post": {
+        "summary": "Revokes an agent. Liquid Gate refuses its payments from this moment. The answer carries the signing request for the ledger's revoke (only the organisation can sign it), which removes the authority on the ledger itself.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent, revoked, with the signing request for the ledger.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/v1/signing-requests/{signing_request_id}": {
+      "get": {
+        "summary": "A signing request's status.",
+        "x-milestone": 6,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningRequest"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "signing_request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Delivers the organisation's signature for one signing request: opening an account, registering an agent, or revoking one. One route for all three. Liquid Gate checks the signature against the prepared transaction it stored, byte for byte, then submits it.",
+        "x-milestone": 6,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted: submitted to the ledger. Poll for confirmed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningRequest"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: this request was already signed, or has expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Signature"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "signing_request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -769,6 +1442,8 @@
             "enum": [
               "invalid_request",
               "unauthenticated",
+              "not_found",
+              "conflict",
               "unavailable",
               "internal"
             ]
@@ -777,7 +1452,313 @@
             "type": "string"
           }
         }
+      },
+      "SignUpRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "email",
+          "invite"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320
+          },
+          "invite": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "SignUp": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "organisation_id",
+          "api_key"
+        ],
+        "properties": {
+          "organisation_id": {
+            "type": "string"
+          },
+          "api_key": {
+            "type": "string",
+            "pattern": "^lg_(live|test)_[A-Za-z0-9]{43,}$",
+            "description": "Shown once. At least 256 bits."
+          }
+        }
+      },
+      "RailAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rail",
+          "public_key_hex"
+        ],
+        "properties": {
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "public_key_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The organisation's Ed25519 public key: 32 bytes, hex."
+          }
+        }
+      },
+      "RailAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rail_account_id",
+          "rail",
+          "status"
+        ],
+        "properties": {
+          "rail_account_id": {
+            "type": "string"
+          },
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "party_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "failed"
+            ]
+          },
+          "signing_request": {
+            "$ref": "#/components/schemas/SigningRequest"
+          }
+        }
+      },
+      "SigningRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "signing_request_id",
+          "purpose",
+          "status"
+        ],
+        "description": "Something only the organisation can sign. Liquid Gate prepares it on the ledger and keeps the prepared transaction; the organisation signs its hash with its own key.",
+        "properties": {
+          "signing_request_id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "open_account",
+              "register_agent",
+              "revoke_agent"
+            ]
+          },
+          "hash_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{2,128}$",
+            "description": "What to sign: the prepared transaction's hash."
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "ed25519"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "RFC 3339. Unsigned after this, it is dropped."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_signature",
+              "submitted",
+              "confirmed",
+              "failed"
+            ]
+          }
+        }
+      },
+      "Signature": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "signature_hex",
+          "signed_by"
+        ],
+        "properties": {
+          "signature_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$",
+            "description": "Ed25519 over the hash: 64 bytes, hex."
+          },
+          "signed_by": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The key's fingerprint, as in the party id."
+          }
+        }
+      },
+      "Budget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instrument",
+          "per_payment",
+          "daily",
+          "max_fee"
+        ],
+        "description": "One instrument's limits. The key scenario: 50 CC per payment, 500 CC a day.",
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The instrument's symbol, e.g. CC."
+          },
+          "per_payment": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "daily": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "max_fee": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "duplicate_window_seconds": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Receiver": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "rail",
+          "address"
+        ],
+        "description": "One approved receiver. The label is the name the model uses in pay().",
+        "properties": {
+          "label": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,64}$"
+          },
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "AgentRegistration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "rail",
+          "agent_public_key_der_hex",
+          "budgets",
+          "receivers"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "agent_public_key_der_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{2,256}$",
+            "description": "The agent's secp256k1 public key, DER, hex."
+          },
+          "budgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Budget"
+            }
+          },
+          "receivers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Receiver"
+            }
+          },
+          "max_expiry_seconds": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "Agent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "agent_id",
+          "status"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "revoked"
+            ]
+          },
+          "registration_id": {
+            "type": "string"
+          },
+          "signing_request": {
+            "$ref": "#/components/schemas/SigningRequest"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "organisation_api_key": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The organisation's API key (lg_live_… or lg_test_…). Organisation routes only: an agent's host never holds one; the agent signs with its own key instead."
       }
     }
-  }
+  },
+  "x-open": [
+    "Deposits: create a transfer preapproval when the account opens, with the same one signature, so CC can arrive without the organisation signing each deposit? Check with C8 whether it expires and who renews it.",
+    "The organisation's signing tool for v0.1: a command in the SDK package (`liquidgate org ...`) that keeps the organisation's key in a file or its own key service. Its shape is milestone 6's.",
+    "Changing a budget or the receivers after registration: milestone 7."
+  ]
 }
