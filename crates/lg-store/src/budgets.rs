@@ -180,3 +180,45 @@ pub async fn settle_holds(
     .await?;
     Ok(done.rows_affected())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::HoldOutcome;
+    use lg_core::Amount;
+
+    /// The one list of reason codes (milestone 5).
+    const REASONS: &str = include_str!("../../../spec/reasons.json");
+
+    #[test]
+    fn api_04_every_refusal_a_hold_gives_is_in_the_reasons_catalogue() {
+        let catalogue: serde_json::Value = serde_json::from_str(REASONS).unwrap();
+        let codes: Vec<&str> = catalogue["reasons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|reason| reason["code"].as_str())
+            .collect();
+        let refusals = [
+            HoldOutcome::NoBudget,
+            HoldOutcome::OverPaymentLimit,
+            HoldOutcome::OverMaxFee,
+            HoldOutcome::OverDailyLimit { used: Amount::ZERO },
+        ];
+        for outcome in refusals {
+            // A new outcome breaks this match, so it can't skip the catalogue.
+            match outcome {
+                HoldOutcome::Held(_)
+                | HoldOutcome::NoBudget
+                | HoldOutcome::OverPaymentLimit
+                | HoldOutcome::OverMaxFee
+                | HoldOutcome::OverDailyLimit { .. } => {}
+            }
+            let reason = outcome.refusal_reason().unwrap();
+            assert!(
+                codes.contains(&reason),
+                "{reason} is not in spec/reasons.json"
+            );
+        }
+    }
+}

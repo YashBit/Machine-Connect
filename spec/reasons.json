@@ -1,0 +1,114 @@
+{
+  "about": "Every reason a payment is refused or fails (milestone 5). The one home for the codes: the backend sends them, the decisions table records them, the SDK shows the message to the model, and tools/spec_check.py plus a test in each crate that emits them keep everyone to this list. outcomes: refused (at pay time, nothing happened) or failed (accepted, then cancelled; no money moved). sdk_retries: the SDK fixes it itself (re-signs, refetches the fee) and the model sees the message only if that fails. Codes match the database's reason pattern: ^[a-z_]{1,64}$.",
+  "version": "1",
+  "reasons": [
+    {
+      "code": "receiver_not_allowed",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "This receiver is not on your approved list, so nothing was paid. Do not retry; ask a person to approve the receiver."
+    },
+    {
+      "code": "rail_not_funded",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "Your organisation has no funded account for this receiver yet, so nothing was paid. Do not retry; tell a person."
+    },
+    {
+      "code": "agent_not_active",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "You are not yet allowed to pay, so nothing was paid. Do not retry; tell a person."
+    },
+    {
+      "code": "agent_revoked",
+      "outcomes": ["refused", "failed"],
+      "sdk_retries": false,
+      "message": "Your permission to pay has been withdrawn, so nothing was paid. Do not retry."
+    },
+    {
+      "code": "no_budget",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "You have no budget for this currency, so nothing was paid. Do not retry; tell a person."
+    },
+    {
+      "code": "over_payment_limit",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "This amount is above your limit for a single payment, so nothing was paid. Do not split it into smaller payments; tell a person."
+    },
+    {
+      "code": "over_daily_limit",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "This payment would take you over your limit for the last 24 hours, so nothing was paid. Try again later, or tell a person."
+    },
+    {
+      "code": "over_max_fee",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "The network fee is above what your budget allows right now, so nothing was paid. Try again later, or tell a person."
+    },
+    {
+      "code": "possible_duplicate",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "You made the same payment (receiver, amount and memo) a few minutes ago, so nothing was paid this time. Check the earlier one with payment_status. If you really mean to pay twice, say why in the memo."
+    },
+    {
+      "code": "insufficient_funds",
+      "outcomes": ["refused", "failed"],
+      "sdk_retries": false,
+      "message": "Your organisation does not have enough funds for this payment right now, so nothing was paid. Tell a person."
+    },
+    {
+      "code": "fee_changed",
+      "outcomes": ["refused"],
+      "sdk_retries": true,
+      "message": "The network fee changed while this payment was being prepared, so nothing was paid. You can pay again."
+    },
+    {
+      "code": "wrong_nonce",
+      "outcomes": ["refused"],
+      "sdk_retries": true,
+      "message": "This payment was prepared out of order, so nothing was paid. You can pay again."
+    },
+    {
+      "code": "expired",
+      "outcomes": ["refused", "failed"],
+      "sdk_retries": true,
+      "message": "This payment was not sent in time and was cancelled, so nothing was paid. You can pay again."
+    },
+    {
+      "code": "earlier_payment_failed",
+      "outcomes": ["failed"],
+      "sdk_retries": false,
+      "message": "An earlier payment of yours failed, and this one was cancelled with it, so nothing was paid. You can pay again."
+    },
+    {
+      "code": "rejected_by_ledger",
+      "outcomes": ["failed"],
+      "sdk_retries": false,
+      "message": "The network refused this payment, so nothing was paid. Do not retry; tell a person."
+    },
+    {
+      "code": "too_many_attempts",
+      "outcomes": ["failed"],
+      "sdk_retries": false,
+      "message": "This payment could not be sent after several attempts and was cancelled, so nothing was paid. Tell a person."
+    },
+    {
+      "code": "not_received",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "This payment never reached Liquid Gate, so nothing was paid. You can pay again."
+    },
+    {
+      "code": "invalid_request",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "This payment request was malformed, so nothing was paid. This is a bug: tell a person."
+    }
+  ]
+}
