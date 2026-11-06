@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO intents (organisation_id, agent_id, rail, delegation_id, receiver_id,\n                              instrument_id, idempotency_key, nonce, amount, expiry_micros,\n                              memo, signature)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::numeric, $10, $11, $12)\n         ON CONFLICT ON CONSTRAINT intents_idempotency_key DO NOTHING\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8",
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e0866fd88ce4e1b3508937342cd4a5c46181fc613a90deea718804ecea6d9403"
+}
