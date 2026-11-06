@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH old AS (\n             UPDATE reservations SET status = 'replaced', settled_at = now()\n             WHERE holding_cid = $1 AND status = 'reserved'\n             RETURNING organisation_id, intent_id, instrument_id\n         )\n         INSERT INTO reservations (organisation_id, intent_id, instrument_id, holding_cid, amount)\n         SELECT old.organisation_id, old.intent_id, old.instrument_id, $2, $3::text::numeric\n         FROM old",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5e4fd44bbf61e6068982758e8a3f89a22cc895646962a61ec1ed332aa2620060"
+}

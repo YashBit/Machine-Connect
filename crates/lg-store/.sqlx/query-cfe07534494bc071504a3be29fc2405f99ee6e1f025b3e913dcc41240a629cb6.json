@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO decisions (organisation_id, agent_id, idempotency_key, intent_id, rail,\n                                outcome, reason, request, model)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9)\n         ON CONFLICT (agent_id, idempotency_key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cfe07534494bc071504a3be29fc2405f99ee6e1f025b3e913dcc41240a629cb6"
+}

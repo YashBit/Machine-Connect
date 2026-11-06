@@ -1,4 +1,5 @@
-//! L1: the money repositories, budget holds and intents, against a real Postgres 18.
+//! L1: the money repositories (budget holds, intents, reservations, decisions) against a
+//! real Postgres 18.
 //! Each test gets a fresh database (`#[sqlx::test]`). Start the server first:
 //! `docker compose -f dev/compose.yml up -d --wait` (`dev/README.md`).
 
@@ -6,9 +7,12 @@
 
 use std::time::Duration;
 
+use lg_core::Reason;
 use lg_store::budgets::{self, HoldOutcome, NewHold, Settlement};
+use lg_store::decisions::{self, NewDecision, Outcome};
 use lg_store::ids::{BudgetId, IntentId};
 use lg_store::intents::{self, Inserted, NewIntent};
+use lg_store::reservations::{self, Holding, ReservationEnd, Reserved};
 use lg_testkit::db::{self, World, cc};
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -68,7 +72,7 @@ async fn hld_02_a_hold_within_its_limits_is_placed_and_one_over_any_limit_writes
     assert_eq!(used(&pool, &world).await, cc(51));
     assert_eq!(
         HoldOutcome::OverMaxFee.refusal_reason(),
-        Some("over_max_fee")
+        Some(Reason::OverMaxFee)
     );
     assert_eq!(held.refusal_reason(), None);
 }
@@ -287,5 +291,208 @@ async fn int_06_intents_move_only_from_the_state_each_step_expects(pool: PgPool)
             ("executed".to_owned(), None),
             ("dropped".to_owned(), Some("expired".to_owned()))
         ]
+    );
+}
+
+fn holding(cid: &str, amount_cc: i128) -> Holding {
+    Holding {
+        cid: cid.to_owned(),
+        amount: cc(amount_cc),
+    }
+}
+
+#[sqlx::test(migrator = "lg_store::MIGRATOR")]
+async fn rsv_02_a_reservation_takes_every_holding_or_none_and_the_transaction_carries_on(
+    pool: PgPool,
+) {
+    let world = db::world(&pool).await;
+    let first = db::intent(&pool, &world, 0, cc(10)).await;
+    let second = db::intent(&pool, &world, 1, cc(10)).await;
+    let (org, cc_id) = (world.organisation, world.instrument);
+
+    let mut tx = pool.begin().await.unwrap();
+    let taken = [holding("h1", 5), holding("h2", 7)];
+    assert_eq!(
+        reservations::reserve(&mut tx, org, first, cc_id, &taken)
+            .await
+            .unwrap(),
+        Reserved::Done
+    );
+    // h2 is taken, so nothing of this list is written, h3 included...
+    let clash = [holding("h3", 5), holding("h2", 7)];
+    assert_eq!(
+        reservations::reserve(&mut tx, org, second, cc_id, &clash)
+            .await
+            .unwrap(),
+        Reserved::Taken
+    );
+    // ...and the caller's transaction carries on.
+    let free = [holding("h3", 5)];
+    assert_eq!(
+        reservations::reserve(&mut tx, org, second, cc_id, &free)
+            .await
+            .unwrap(),
+        Reserved::Done
+    );
+    tx.commit().await.unwrap();
+
+    let mut conn = pool.acquire().await.unwrap();
+    let asked: Vec<String> = ["h1", "h2", "h3", "h4"].map(str::to_owned).to_vec();
+    assert_eq!(
+        reservations::blocked(&mut conn, &asked).await.unwrap(),
+        vec!["h1", "h2", "h3"]
+    );
+    assert_eq!(
+        reservations::held_for(&mut conn, second).await.unwrap(),
+        vec![holding("h3", 5)]
+    );
+}
+
+#[sqlx::test(migrator = "lg_store::MIGRATOR")]
+async fn rsv_03_released_holdings_free_up_consumed_ones_never_and_a_replacement_is_atomic(
+    pool: PgPool,
+) {
+    let world = db::world(&pool).await;
+    let a = db::intent(&pool, &world, 0, cc(10)).await;
+    let b = db::intent(&pool, &world, 1, cc(10)).await;
+    let (org, cc_id) = (world.organisation, world.instrument);
+
+    let mut tx = pool.begin().await.unwrap();
+    let both = [holding("h1", 5), holding("h2", 7)];
+    assert_eq!(
+        reservations::reserve(&mut tx, org, a, cc_id, &both)
+            .await
+            .unwrap(),
+        Reserved::Done
+    );
+    // The ledger no longer has h1: swap it for h3.
+    assert_eq!(
+        reservations::replace(&mut tx, "h1", &holding("h3", 4))
+            .await
+            .unwrap(),
+        Reserved::Done
+    );
+    // Swapping h2 for a holding b already has changes nothing.
+    let b_has = [holding("h4", 9)];
+    assert_eq!(
+        reservations::reserve(&mut tx, org, b, cc_id, &b_has)
+            .await
+            .unwrap(),
+        Reserved::Done
+    );
+    assert_eq!(
+        reservations::replace(&mut tx, "h2", &holding("h4", 9))
+            .await
+            .unwrap(),
+        Reserved::Taken
+    );
+    // Replacing a holding that isn't reserved is a bug, never a silent no-op.
+    let missing = reservations::replace(&mut tx, "h1", &holding("h9", 1)).await;
+    assert!(
+        matches!(missing, Err(lg_store::StoreError::Other(_))),
+        "{missing:?}"
+    );
+    tx.commit().await.unwrap();
+
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        reservations::held_for(&mut conn, a).await.unwrap(),
+        vec![holding("h2", 7), holding("h3", 4)]
+    );
+
+    // a is dropped: its holdings are free again, and b can take one.
+    assert_eq!(
+        reservations::settle(&mut conn, a, ReservationEnd::Released)
+            .await
+            .unwrap(),
+        2
+    );
+    drop(conn);
+    let mut tx = pool.begin().await.unwrap();
+    let again = [holding("h2", 7)];
+    assert_eq!(
+        reservations::reserve(&mut tx, org, b, cc_id, &again)
+            .await
+            .unwrap(),
+        Reserved::Done
+    );
+    tx.commit().await.unwrap();
+
+    // b executes: its holdings are spent, and never reservable again.
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        reservations::settle(&mut conn, b, ReservationEnd::Consumed)
+            .await
+            .unwrap(),
+        2
+    );
+    drop(conn);
+    let mut tx = pool.begin().await.unwrap();
+    let spent = [holding("h4", 9)];
+    assert_eq!(
+        reservations::reserve(&mut tx, org, a, cc_id, &spent)
+            .await
+            .unwrap(),
+        Reserved::Taken
+    );
+}
+
+#[sqlx::test(migrator = "lg_store::MIGRATOR")]
+async fn dec_02_a_decision_is_recorded_once_per_payment_id_and_a_payment_is_found_by_it(
+    pool: PgPool,
+) {
+    let world = db::world(&pool).await;
+    let admitted = db::intent(&pool, &world, 0, cc(12)).await;
+
+    let refused = NewDecision {
+        organisation: world.organisation,
+        agent: world.agent,
+        idempotency_key: "pay_refused",
+        rail: Some("canton"),
+        outcome: Outcome::Refused(Reason::OverDailyLimit),
+        request_json: r#"{"receiver": "vendor_a", "amount": "600"}"#,
+        model: Some("llama3.1"),
+    };
+    let accepted = NewDecision {
+        idempotency_key: "pay_admitted",
+        outcome: Outcome::Admitted(admitted),
+        ..refused
+    };
+    let mut tx = pool.begin().await.unwrap();
+    assert!(decisions::record(&mut tx, &refused).await.unwrap());
+    assert!(
+        !decisions::record(&mut tx, &refused).await.unwrap(),
+        "the first decision stands"
+    );
+    assert!(decisions::record(&mut tx, &accepted).await.unwrap());
+    tx.commit().await.unwrap();
+
+    let mut conn = pool.acquire().await.unwrap();
+    let no = decisions::find_payment(&mut conn, world.agent, "pay_refused")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (no.refused, no.intent_status),
+        (Some(Reason::OverDailyLimit), None)
+    );
+
+    let yes = decisions::find_payment(&mut conn, world.agent, "pay_admitted")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(yes.refused, None);
+    assert_eq!(yes.intent_status.as_deref(), Some("pending"));
+    assert_eq!(
+        (yes.amount, yes.memo.as_deref()),
+        (Some(cc(12)), Some("test payment"))
+    );
+    assert!(yes.receiver.unwrap().starts_with("vendor::"));
+
+    assert_eq!(
+        decisions::find_payment(&mut conn, world.agent, "pay_unknown")
+            .await
+            .unwrap(),
+        None
     );
 }
