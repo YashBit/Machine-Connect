@@ -10,7 +10,7 @@
 //! - [`settle_holds`] posts an intent's holds when it executes, or voids them when it
 //!   is dropped. Each hold is settled at most once.
 
-use lg_core::Amount;
+use lg_core::{Amount, Reason};
 use sqlx::{PgConnection, Postgres, Transaction};
 
 use crate::ids::{AgentId, BudgetId, HoldId, IntentId, OrganisationId};
@@ -54,13 +54,13 @@ pub enum HoldOutcome {
 
 impl HoldOutcome {
     /// The reason a refusal is recorded under (`decisions.reason`); `None` once held.
-    pub fn refusal_reason(&self) -> Option<&'static str> {
+    pub fn refusal_reason(&self) -> Option<Reason> {
         match self {
             HoldOutcome::Held(_) => None,
-            HoldOutcome::NoBudget => Some("no_budget"),
-            HoldOutcome::OverPaymentLimit => Some("over_payment_limit"),
-            HoldOutcome::OverMaxFee => Some("over_max_fee"),
-            HoldOutcome::OverDailyLimit { .. } => Some("over_daily_limit"),
+            HoldOutcome::NoBudget => Some(Reason::NoBudget),
+            HoldOutcome::OverPaymentLimit => Some(Reason::OverPaymentLimit),
+            HoldOutcome::OverMaxFee => Some(Reason::OverMaxFee),
+            HoldOutcome::OverDailyLimit { .. } => Some(Reason::OverDailyLimit),
         }
     }
 }
@@ -214,7 +214,7 @@ mod tests {
                 | HoldOutcome::OverMaxFee
                 | HoldOutcome::OverDailyLimit { .. } => {}
             }
-            let reason = outcome.refusal_reason().unwrap();
+            let reason = outcome.refusal_reason().unwrap().code();
             assert!(
                 codes.contains(&reason),
                 "{reason} is not in spec/reasons.json"

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reservations (organisation_id, intent_id, instrument_id, holding_cid, amount)\n         SELECT $1::uuid, $2::uuid, $3::uuid, h.cid, h.amount::numeric\n         FROM UNNEST($4::text[], $5::text[]) AS h(cid, amount)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ffd9e72aac18a71d24e017afcc0e199416409e50aa33042a4181943f4391a7e"
+}

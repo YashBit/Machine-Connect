@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.reason,\n                  i.status AS \"intent_status?\",\n                  i.drop_reason AS \"drop_reason?\",\n                  r.address AS \"receiver?\",\n                  i.amount::text AS \"amount?\",\n                  i.memo AS \"memo?\"\n           FROM decisions d\n           LEFT JOIN intents i ON i.id = d.intent_id\n           LEFT JOIN receivers r ON r.id = i.receiver_id\n           WHERE d.agent_id = $1 AND d.idempotency_key = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "intent_status?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "drop_reason?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "receiver?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "amount?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "memo?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "7f2e5b6d41862e8e51cfa7f61d2fe2d224e3e14fc86ae43c115dcb4fc7f4d4e1"
+}

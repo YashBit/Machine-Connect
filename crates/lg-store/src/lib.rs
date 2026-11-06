@@ -8,9 +8,10 @@
 //!   start-up; the L1 tests run it on each fresh database.
 //! - [`error`]: what a refusal means, as a [`StoreError`] the engine can act on.
 //! - [`ids`]: a type per table's id, so ids can't be swapped by mistake.
-//! - The repositories: [`budgets`] (holds checked under a row lock) and [`intents`]
-//!   (signed payments and their state machine). Reservations, jobs and submissions
-//!   come next.
+//! - The repositories: [`budgets`] (holds checked under a row lock), [`intents`]
+//!   (signed payments and their state machine), [`reservations`] (Canton holdings,
+//!   all or none), [`decisions`] (the record, and a payment found by its payment id).
+//!   Jobs and submissions come next.
 //!
 //! Queries are checked against the dev database as the crate builds; CI checks them
 //! against the saved query data in `.sqlx/` instead (`dev/README.md`).
@@ -23,9 +24,11 @@
 use sqlx::migrate::Migrator;
 
 pub mod budgets;
+pub mod decisions;
 pub mod error;
 pub mod ids;
 pub mod intents;
+pub mod reservations;
 mod units;
 
 pub use error::{Rule, StoreError, constraint};
