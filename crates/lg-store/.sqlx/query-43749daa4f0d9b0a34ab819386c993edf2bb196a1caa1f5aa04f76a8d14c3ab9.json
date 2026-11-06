@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(SUM(h.amount), 0)::text AS \"used!\"\n           FROM budget_holds h\n           WHERE h.budget_id = $1\n             AND h.created_at > now() - interval '24 hours'\n             AND NOT EXISTS (\n                 SELECT 1 FROM budget_settlements s\n                 WHERE s.hold_id = h.id AND s.outcome = 'voided')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "43749daa4f0d9b0a34ab819386c993edf2bb196a1caa1f5aa04f76a8d14c3ab9"
+}

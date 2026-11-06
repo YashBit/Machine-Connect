@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO budget_settlements (hold_id, organisation_id, outcome)\n         SELECT h.id, h.organisation_id, $2::text\n         FROM budget_holds h\n         WHERE h.intent_id = $1\n           AND NOT EXISTS (SELECT 1 FROM budget_settlements s WHERE s.hold_id = h.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5539141865871f4a3f59c98598bd9f2dcacebdcb9c901895ee8e30485528762"
+}

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO intent_fees (intent_id, organisation_id, rail, seq, instrument_id, amount)\n             SELECT $1::uuid, $2::uuid, $3::text, f.seq, f.instrument_id, f.amount::numeric\n             FROM UNNEST($4::smallint[], $5::uuid[], $6::text[]) AS f(seq, instrument_id, amount)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int2Array",
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b3c0d4ec834a00e4a974de92a182c3d8f6f690523410b25d8414b065b9608b69"
+}

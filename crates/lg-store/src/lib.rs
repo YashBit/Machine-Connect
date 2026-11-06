@@ -7,16 +7,26 @@
 //! - [`MIGRATOR`]: those migrations, embedded at compile time. `lg-runtime` runs it at
 //!   start-up; the L1 tests run it on each fresh database.
 //! - [`error`]: what a refusal means, as a [`StoreError`] the engine can act on.
+//! - [`ids`]: a type per table's id, so ids can't be swapped by mistake.
+//! - The repositories: [`budgets`] (holds checked under a row lock) and [`intents`]
+//!   (signed payments and their state machine). Reservations, jobs and submissions
+//!   come next.
 //!
-//! The repositories (reading and writing each table) arrive next, one group at a time.
+//! Queries are checked against the dev database as the crate builds; CI checks them
+//! against the saved query data in `.sqlx/` instead (`dev/README.md`).
 //!
 //! Rules this crate keeps: it never holds a transaction open across a ledger call
-//! (BUILD_README §5 rule 2); amounts never become floats (rule 4); and it holds no
-//! business rule beyond the invariants (P4: `lg-engine` decides).
+//! (BUILD_README §5 rule 2); amounts never become floats, and cross the database as
+//! text in exactly one place (rule 4); and it holds no business rule beyond the
+//! invariants (P4: `lg-engine` decides).
 
 use sqlx::migrate::Migrator;
 
+pub mod budgets;
 pub mod error;
+pub mod ids;
+pub mod intents;
+mod units;
 
 pub use error::{Rule, StoreError, constraint};
 
@@ -33,16 +43,8 @@ mod tests {
         let mut count: i64 = 0;
         for migration in MIGRATOR.iter() {
             count += 1;
-            assert_eq!(
-                migration.version, count,
-                "{} is out of sequence",
-                migration.description
-            );
-            assert!(
-                !migration.no_tx,
-                "{} must run in a transaction",
-                migration.description
-            );
+            assert_eq!(migration.version, count, "{} is out of sequence", migration.description);
+            assert!(!migration.no_tx, "{} must run in a transaction", migration.description);
         }
         assert!(count >= 1, "no migrations found");
         let first = MIGRATOR.iter().next().map(|m| m.description.to_string());

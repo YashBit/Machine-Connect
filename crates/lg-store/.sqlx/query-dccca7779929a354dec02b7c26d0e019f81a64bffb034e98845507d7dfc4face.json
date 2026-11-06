@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE intents SET status = 'draining', submission_id = $1\n         WHERE id = ANY($2) AND status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dccca7779929a354dec02b7c26d0e019f81a64bffb034e98845507d7dfc4face"
+}

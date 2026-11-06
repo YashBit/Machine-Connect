@@ -132,3 +132,9 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | DBE-01 | Each kind of database refusal is its own `Rule` (taken, unmatched, invalid, illegal move, immutable), and the engine can test for a named rule | L0 | crates/lg-store/src/error.rs | active |
 | DBE-02 | A rolled-back transaction is safe to retry; a lost connection or a commit of unknown outcome is unavailable (fail closed); anything else is a bug | L0 | crates/lg-store/src/error.rs | active |
 | DBE-03 | Every constraint the code names is defined in the migration | L0 | crates/lg-store/src/error.rs | active |
+| DBE-04 | Amounts cross the database as exact whole base units in text; anything else read back is refused as a bug | L0 | crates/lg-store/src/units.rs | active |
+| HLD-02 | A hold within its limits is placed, covering amount and fee; one over the per-payment limit, the maximum fee or with no budget writes nothing | L1 | crates/lg-store/tests/l1_money.rs | active |
+| HLD-03 | The rolling 24-hour window counts open and posted holds, not voided ones; an intent's holds are settled once | L1 | crates/lg-store/tests/l1_money.rs | active |
+| HLD-04 | Two payments racing for one budget queue on its row lock and can't both fit | L1 | crates/lg-store/tests/l1_money.rs | active |
+| INT-05 | A repeated request returns the first intent; a different payment under a used idempotency key is refused; fees are stored once, in order | L1 | crates/lg-store/tests/l1_money.rs | active |
+| INT-06 | Intents move into a batch, back to pending on a requeue (counting the attempt), and out to executed or dropped only from the state each step expects | L1 | crates/lg-store/tests/l1_money.rs | active |

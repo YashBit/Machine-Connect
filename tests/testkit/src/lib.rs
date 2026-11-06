@@ -6,15 +6,17 @@
 //! - [`fake_rail`]: [`FakeRail`], an in-memory Canton-like ledger with scripted faults.
 //! - [`conformance`]: the suite every `Rail` must pass, and the [`conformance::Harness`]
 //!   a test environment implements to run it.
+//! - [`db`]: builders for the L1 tests: one call makes a complete, valid set of rows
+//!   (the key scenario's research firm), so a test writes only the rows it is about.
 //!
-//! Coming later: the Postgres harness (milestone 3), builders and crash-point
-//! injection (milestones 6 and 7).
+//! Coming later: crash-point injection (milestones 7 and 8).
 
 // Test tools: a broken fixture should stop the test loudly, not return an error.
 #![allow(clippy::expect_used)]
 
 pub mod agent_key;
 pub mod conformance;
+pub mod db;
 pub mod fake_rail;
 
 pub use agent_key::TestAgentKey;

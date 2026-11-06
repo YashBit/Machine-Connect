@@ -1,6 +1,6 @@
 [package]
 name = "lg-testkit"
-description = "Shared test tools: FakeRail, the rail conformance suite, and later the Postgres harness."
+description = "Shared test tools: FakeRail, the rail conformance suite, database builders."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,10 @@ publish.workspace = true
 # crate never switches on lg-core's `signer` feature (decision D15, tools/archcheck).
 lg-core.workspace = true
 lg-rail.workspace = true
+lg-store.workspace = true
 hex.workspace = true
 k256.workspace = true
+sqlx.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
