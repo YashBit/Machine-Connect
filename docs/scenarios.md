@@ -149,3 +149,5 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | API-09 | `GET /v1/payments/{id}` needs the agent's signed `lg-` headers (else 401, engine never asked); not received is 404; unavailable is 503; internal errors show no internals | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
 | API-10 | Every worked case in the HTTP API matches its schemas; the API's reason codes, statuses, payment-id and amount rules match the tools and the reasons list | L0 | tools/spec_check.py | active |
 | API-11 | Every worked case in the HTTP API runs through the real routes and gets exactly the documented status and body | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
+| REQ-01 | An agent request's message is `lg/request/v1` and six fields in order, the body as its SHA-256; a field that can't be signed is refused | L0 | crates/lg-core/src/request_v1.rs | active |
+| REQ-02 | Request messages match an independent implementation byte for byte, and its signatures verify exactly when they should: never for another path, another body, another key, or a payment's message | L0 | crates/lg-core/tests/golden_request_v1.rs | active |

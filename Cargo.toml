@@ -48,6 +48,8 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 serde = { version = "1", features = ["derive"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+# lg/request/v1 hashes the request body. Already locked through k256 and sqlx.
+sha2 = "0.10"
 
 # Tests
 proptest = "1"

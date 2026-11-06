@@ -23,3 +23,7 @@ checked against it; nothing restates it.
 - **`sdk_retries`** marks the reasons the SDK fixes on its own (a changed fee, a nonce
   out of order, an expired signature). The model sees those only if the SDK gives up.
 - **JSON, not YAML**, so the checks need nothing beyond Python's standard library.
+- **An agent's requests that aren't payments are signed** with its own key, over
+  `lg/request/v1|registration_id|timestamp|nonce|METHOD|path|sha256(body)`, sent in the
+  `lg-` headers. Defined in `lg-core` (`request_v1`); golden vectors from an independent
+  Python implementation in `tests/golden/lg_request_v1/`.
