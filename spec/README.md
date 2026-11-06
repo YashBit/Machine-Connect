@@ -7,7 +7,7 @@ checked against it; nothing restates it.
 |---|---|---|---|
 | `agent-tools.json` | The model and the SDK | The two tools, `pay` and `payment_status`: their inputs, their results, and the five statuses | `tools/spec_check.py` (API-01, API-02) |
 | `reasons.json` | Backend, SDK and model | Every reason a payment is refused or fails, with the message the model reads | `tools/spec_check.py` (API-03); a test in each crate that emits codes (API-04) |
-| `api.openapi.yaml` | The SDK and the backend | The HTTP API | Arrives with milestone 5's next card |
+| `api.openapi.json` | The SDK and the backend | The HTTP API: routes, bodies, status codes, and worked cases (`x-cases`) | `tools/spec_check.py` (API-10); `lg-api` runs every case through its routes (API-11) |
 
 ## Rules the tools follow
 
@@ -22,3 +22,4 @@ checked against it; nothing restates it.
 - **Refused and failed both mean no money moved**, and every reason's message says so.
 - **`sdk_retries`** marks the reasons the SDK fixes on its own (a changed fee, a nonce
   out of order, an expired signature). The model sees those only if the SDK gives up.
+- **JSON, not YAML**, so the checks need nothing beyond Python's standard library.

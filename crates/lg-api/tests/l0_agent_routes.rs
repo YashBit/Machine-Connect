@@ -1,5 +1,6 @@
 //! The agent's routes against a fake engine (level L0: no network, no database). These
-//! pin the wire shapes and the status codes the SDK relies on (API-07..09).
+//! pin the wire shapes and the status codes the SDK relies on (API-07..09), and send
+//! every worked case in spec/api.openapi.json through the real routes (API-11).
 
 #![allow(clippy::unwrap_used, missing_docs)]
 
@@ -19,11 +20,16 @@ use tower::ServiceExt;
 
 const PAYMENT_ID: &str = "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
 
-/// Answers every payment question with `answer`, and counts the calls it gets.
+/// The HTTP API's one home.
+const OPENAPI: &str = include_str!("../../../spec/api.openapi.json");
+
+/// Answers every payment question with `answer`, quotes `fees` on Canton, and counts
+/// the calls it gets.
 #[derive(Clone)]
 struct FakeEngine {
     calls: Arc<AtomicUsize>,
     answer: Result<PaymentAnswer, EngineError>,
+    fees: Vec<FeeLeg>,
     last_payment: Arc<std::sync::Mutex<Option<SubmittedPayment>>>,
 }
 
@@ -32,6 +38,11 @@ impl FakeEngine {
         FakeEngine {
             calls: Arc::new(AtomicUsize::new(0)),
             answer,
+            fees: vec![FeeLeg {
+                instrument_admin: "DSO::1220dso".to_owned(),
+                instrument_id: "Amulet".to_owned(),
+                amount: "0.1".to_owned(),
+            }],
             last_payment: Arc::new(std::sync::Mutex::new(None)),
         }
     }
@@ -48,11 +59,7 @@ impl AgentApi for FakeEngine {
     ) -> impl Future<Output = Result<Vec<FeeLeg>, EngineError>> + Send {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let legs = if rail == "canton" {
-            vec![FeeLeg {
-                instrument_admin: "DSO::1220dso".to_owned(),
-                instrument_id: "Amulet".to_owned(),
-                amount: "0.1".to_owned(),
-            }]
+            self.fees.clone()
         } else {
             Vec::new()
         };
@@ -294,4 +301,95 @@ async fn api_09_a_status_needs_the_agents_signature_and_maps_every_answer() {
         assert_eq!((status, body["error"].as_str()), (expected, Some(code)));
         assert!(!body.to_string().contains("secret detail"));
     }
+}
+
+/// A fake that gives exactly the answer a worked case's response describes, so the test
+/// checks how the routes carry it: status code and body.
+fn fake_for(expected: &Value) -> FakeEngine {
+    let text = |key: &str| expected[key].as_str().map(str::to_owned);
+    let answer = match (expected["error"].as_str(), expected["status"].as_str()) {
+        (Some("unavailable"), _) => Err(EngineError::Unavailable("down".to_owned())),
+        (Some("unauthenticated"), _) => Err(EngineError::Unauthenticated),
+        (Some(_), _) => Err(EngineError::Internal("not reached".to_owned())),
+        (None, Some(status)) => Ok(PaymentAnswer {
+            status: PaymentStatus::ALL
+                .into_iter()
+                .find(|s| s.as_str() == status)
+                .unwrap(),
+            reason: expected["reason"]
+                .as_str()
+                .map(|code| Reason::from_code(code).unwrap()),
+            next_nonce: expected["next_nonce"].as_u64(),
+            details: text("receiver").map(|receiver| PaymentDetails {
+                receiver,
+                amount: text("amount").unwrap(),
+                memo: text("memo").unwrap(),
+            }),
+        }),
+        (None, None) => Ok(answer(PaymentStatus::Pending, None, None)),
+    };
+    let mut engine = FakeEngine::answering(answer);
+    if let Some(legs) = expected["fees"].as_array() {
+        engine.fees = legs
+            .iter()
+            .map(|leg| FeeLeg {
+                instrument_admin: leg["instrument_admin"].as_str().unwrap().to_owned(),
+                instrument_id: leg["instrument_id"].as_str().unwrap().to_owned(),
+                amount: leg["amount"].as_str().unwrap().to_owned(),
+            })
+            .collect();
+    }
+    engine
+}
+
+#[tokio::test]
+async fn api_11_every_worked_case_in_the_openapi_spec_runs_through_the_real_routes() {
+    let spec: Value = serde_json::from_str(OPENAPI).unwrap();
+    let mut ran = 0;
+    for (path, methods) in spec["paths"].as_object().unwrap() {
+        for (method, operation) in methods.as_object().unwrap() {
+            for case in operation["x-cases"].as_array().into_iter().flatten() {
+                let name = format!("{} {path}: {}", method.to_uppercase(), case["name"]);
+                let request = &case["request"];
+                let expected = &case["response"];
+
+                let mut uri = path.clone();
+                for (key, value) in request["path_params"].as_object().into_iter().flatten() {
+                    uri = uri.replace(&format!("{{{key}}}"), value.as_str().unwrap());
+                }
+                if let Some(query) = request["query"].as_str() {
+                    uri = format!("{uri}?{query}");
+                }
+                let mut builder = Request::builder()
+                    .method(method.to_uppercase().as_str())
+                    .uri(uri);
+                for (key, value) in request["headers"].as_object().into_iter().flatten() {
+                    builder = builder.header(key.as_str(), value.as_str().unwrap());
+                }
+                let body = match request.get("body") {
+                    Some(body) => {
+                        builder = builder.header("content-type", "application/json");
+                        Body::from(body.to_string())
+                    }
+                    None => Body::empty(),
+                };
+
+                let engine = fake_for(&expected["body"]);
+                let (status, body) = send(&engine, builder.body(body).unwrap()).await;
+                assert_eq!(
+                    status.as_u16(),
+                    expected["status"].as_u64().unwrap() as u16,
+                    "{name}"
+                );
+                if expected["body"]["error"].is_string() {
+                    // An error's detail is prose for people; its code is the contract.
+                    assert_eq!(body["error"], expected["body"]["error"], "{name}");
+                } else {
+                    assert_eq!(body, expected["body"], "{name}");
+                }
+                ran += 1;
+            }
+        }
+    }
+    assert!(ran >= 10, "the spec's worked cases ran: {ran}");
 }

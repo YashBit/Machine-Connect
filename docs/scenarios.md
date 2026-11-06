@@ -147,3 +147,5 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | API-07 | `GET /v1/fees` answers the fee legs to sign; a missing rail is `invalid_request` and never reaches the engine | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
 | API-08 | `POST /v1/payments` answers 200 when accepted and 422 with the reason and next nonce when refused; a malformed body, unknown field or bad payment id is 400 and never reaches the engine | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
 | API-09 | `GET /v1/payments/{id}` needs the agent's signed `lg-` headers (else 401, engine never asked); not received is 404; unavailable is 503; internal errors show no internals | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
+| API-10 | Every worked case in the HTTP API matches its schemas; the API's reason codes, statuses, payment-id and amount rules match the tools and the reasons list | L0 | tools/spec_check.py | active |
+| API-11 | Every worked case in the HTTP API runs through the real routes and gets exactly the documented status and body | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |

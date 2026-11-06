@@ -2,7 +2,8 @@
 //! into status codes and JSON. It decides nothing: every question goes to an
 //! [`AgentApi`] (`lg-engine`).
 //!
-//! The agent's endpoints (milestone 5; the shapes are pinned by the route tests):
+//! The agent's endpoints (milestone 5). Their one home is `spec/api.openapi.json`;
+//! test `api_11` sends every worked case in it through these routes.
 //!
 //! | Route | Does |
 //! |---|---|
