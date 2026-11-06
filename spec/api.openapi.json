@@ -1,0 +1,1764 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Liquid Gate API",
+    "version": "0.1.0",
+    "description": "The contract between Liquid Gate and its callers (milestone 5). The one home for routes, bodies and status codes. Two kinds of caller: the agent's SDK (fees, payments, status), whose payments and requests are signed with the agent's key; and the organisation's software (sign-up, ledger account, agents, revocation), which sends its API key. Routes with x-cases are built: tools/spec_check.py checks every case against the schemas and lg-api's test api_11 sends each through the real routes. Routes with x-milestone are planned: their shape is fixed here and the named milestone builds them. Reason codes come from spec/reasons.json; the model never sees this API, only spec/agent-tools.json."
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "health",
+        "summary": "Answers 200 while the process is up.",
+        "responses": {
+          "200": {
+            "description": "Up."
+          }
+        }
+      }
+    },
+    "/v1/fees": {
+      "get": {
+        "operationId": "fees",
+        "summary": "The fee legs a payment on this rail must sign now. The SDK asks before every payment and never hardcodes a fee.",
+        "parameters": [
+          {
+            "name": "rail",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "canton"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The fee legs; empty when there is no fee.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fees"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the query is malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal: a bug.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-cases": [
+          {
+            "name": "the current quote",
+            "request": {
+              "query": "rail=canton"
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "rail": "canton",
+                "fees": [
+                  {
+                    "instrument_admin": "DSO::1220dso",
+                    "instrument_id": "Amulet",
+                    "amount": "0.1"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "no rail",
+            "request": {
+              "valid": false
+            },
+            "response": {
+              "status": 400,
+              "body": {
+                "error": "invalid_request",
+                "detail": "Failed to deserialize query string: missing field `rail`"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/payments": {
+      "post": {
+        "operationId": "submit_payment",
+        "summary": "Submits one signed payment. Its payment_id is made by the SDK and is also its idempotency key: sending the same payment again returns the first answer. The signed payment authenticates itself, so no other credential is sent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted (pending), or a repeat of a payment already further along.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: malformed JSON, an unknown or missing field, or a bad payment id. A bug in the caller; never retried.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused, with the reason and, when known, the nonce the agent's next payment must sign. Nothing happened and no nonce was used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal: a bug.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry with the same payment_id; it can never pay twice.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-cases": [
+          {
+            "name": "accepted",
+            "request": {
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "rail": "canton",
+                "payment": {
+                  "sender": "org::1220aa",
+                  "provider": "c8-validator::1220c8",
+                  "registration_id": "reg-1",
+                  "receiver": "vendor::1220bb",
+                  "amount": "12.5",
+                  "instrument_admin": "DSO::1220dso",
+                  "instrument_id": "Amulet",
+                  "fees": [],
+                  "nonce": 7,
+                  "expiry_micros": 1900000000000000,
+                  "memo": "invoice 42"
+                },
+                "signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "status": "pending",
+                "next_nonce": 8
+              }
+            }
+          },
+          {
+            "name": "a repeat of a payment that already settled",
+            "request": {
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "rail": "canton",
+                "payment": {
+                  "sender": "org::1220aa",
+                  "provider": "c8-validator::1220c8",
+                  "registration_id": "reg-1",
+                  "receiver": "vendor::1220bb",
+                  "amount": "12.5",
+                  "instrument_admin": "DSO::1220dso",
+                  "instrument_id": "Amulet",
+                  "fees": [],
+                  "nonce": 7,
+                  "expiry_micros": 1900000000000000,
+                  "memo": "invoice 42"
+                },
+                "signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "status": "settled",
+                "receiver": "vendor::1220bb",
+                "amount": "12.5",
+                "memo": "invoice 42"
+              }
+            }
+          },
+          {
+            "name": "refused over the daily limit",
+            "request": {
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "rail": "canton",
+                "payment": {
+                  "sender": "org::1220aa",
+                  "provider": "c8-validator::1220c8",
+                  "registration_id": "reg-1",
+                  "receiver": "vendor::1220bb",
+                  "amount": "12.5",
+                  "instrument_admin": "DSO::1220dso",
+                  "instrument_id": "Amulet",
+                  "fees": [],
+                  "nonce": 7,
+                  "expiry_micros": 1900000000000000,
+                  "memo": "invoice 42"
+                },
+                "signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 422,
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "status": "refused",
+                "reason": "over_daily_limit",
+                "next_nonce": 7
+              }
+            }
+          },
+          {
+            "name": "a malformed payment id",
+            "request": {
+              "valid": false,
+              "body": {
+                "payment_id": "0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "rail": "canton",
+                "payment": {
+                  "sender": "org::1220aa",
+                  "provider": "c8-validator::1220c8",
+                  "registration_id": "reg-1",
+                  "receiver": "vendor::1220bb",
+                  "amount": "12.5",
+                  "instrument_admin": "DSO::1220dso",
+                  "instrument_id": "Amulet",
+                  "fees": [],
+                  "nonce": 7,
+                  "expiry_micros": 1900000000000000,
+                  "memo": "invoice 42"
+                },
+                "signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 400,
+              "body": {
+                "error": "invalid_request",
+                "detail": "payment_id must be `pay_` and a lowercase, hyphenated UUID"
+              }
+            }
+          },
+          {
+            "name": "Liquid Gate is unavailable",
+            "request": {
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "rail": "canton",
+                "payment": {
+                  "sender": "org::1220aa",
+                  "provider": "c8-validator::1220c8",
+                  "registration_id": "reg-1",
+                  "receiver": "vendor::1220bb",
+                  "amount": "12.5",
+                  "instrument_admin": "DSO::1220dso",
+                  "instrument_id": "Amulet",
+                  "fees": [],
+                  "nonce": 7,
+                  "expiry_micros": 1900000000000000,
+                  "memo": "invoice 42"
+                },
+                "signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 503,
+              "body": {
+                "error": "unavailable",
+                "detail": "Liquid Gate can't answer right now; retry with the same payment id"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/payments/{payment_id}": {
+      "get": {
+        "operationId": "payment_status",
+        "summary": "A payment's status, for the agent that made it. The lg- headers carry the agent's signature over the request.",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^pay_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "lg-registration-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The delegation whose agent key signed."
+          },
+          {
+            "name": "lg-timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,19}$"
+            },
+            "description": "When the agent signed, in seconds since the epoch."
+          },
+          {
+            "name": "lg-nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "A one-time value, so the request can't be replayed."
+          },
+          {
+            "name": "lg-signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{2,160}$"
+            },
+            "description": "The agent's signature over the request (lg/request/v1), hex."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the payment stands: pending, settled or failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: a malformed payment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: the lg- headers are missing, or the signature does not verify.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Liquid Gate has never seen this payment id: refused with not_received. Nothing was paid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal: a bug.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-cases": [
+          {
+            "name": "pending",
+            "request": {
+              "path_params": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b"
+              },
+              "headers": {
+                "lg-registration-id": "reg-1",
+                "lg-timestamp": "1900000000",
+                "lg-nonce": "n-1",
+                "lg-signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "status": "pending",
+                "receiver": "vendor::1220bb",
+                "amount": "12.5",
+                "memo": "invoice 42"
+              }
+            }
+          },
+          {
+            "name": "failed, expired before it was sent",
+            "request": {
+              "path_params": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b"
+              },
+              "headers": {
+                "lg-registration-id": "reg-1",
+                "lg-timestamp": "1900000000",
+                "lg-nonce": "n-1",
+                "lg-signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "status": "failed",
+                "reason": "expired",
+                "receiver": "vendor::1220bb",
+                "amount": "12.5",
+                "memo": "invoice 42"
+              }
+            }
+          },
+          {
+            "name": "never received",
+            "request": {
+              "path_params": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b"
+              },
+              "headers": {
+                "lg-registration-id": "reg-1",
+                "lg-timestamp": "1900000000",
+                "lg-nonce": "n-1",
+                "lg-signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 404,
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "status": "refused",
+                "reason": "not_received"
+              }
+            }
+          },
+          {
+            "name": "unsigned",
+            "request": {
+              "valid": false,
+              "path_params": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b"
+              }
+            },
+            "response": {
+              "status": 401,
+              "body": {
+                "error": "unauthenticated",
+                "detail": "an agent request carries lg-registration-id, lg-timestamp, lg-nonce and lg-signature"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/organisations": {
+      "post": {
+        "summary": "Sign-up. Creates the organisation and its first API key, shown once and stored only as an HMAC. v0.1 is a testbed, so sign-up needs an invite from Liquid Gate.",
+        "x-milestone": 6,
+        "security": [],
+        "responses": {
+          "201": {
+            "description": "The organisation and its first API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignUp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "unauthenticated: the invite is wrong or used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUpRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/rail-accounts": {
+      "post": {
+        "summary": "Opens the organisation's account on a rail. On Canton: Liquid Gate prepares an external party for the organisation's own Ed25519 key and answers with a signing request; the party id ends with that key's fingerprint, so only that key ever controls it.",
+        "x-milestone": 6,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The account, pending, with the signing request to sign.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RailAccount"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: this organisation already has a live account on this rail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RailAccountRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/rail-accounts/{rail_account_id}": {
+      "get": {
+        "summary": "The account's status: pending until the ledger confirms it.",
+        "x-milestone": 6,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RailAccount"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "rail_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/v1/agents": {
+      "post": {
+        "summary": "Registers an agent: its public key (made by `liquidgate agent init` on the agent's machine; the private key never leaves it), its budget and its receivers. Answers with the signing request for the delegation (C8's SignedTransferDelegation): the organisation's one signature per agent.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The agent, pending, with the signing request to sign.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: this agent already has a live delegation on this rail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRegistration"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{agent_id}": {
+      "get": {
+        "summary": "The agent's status: pending until its delegation is on the ledger, then active, or revoked.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/revoke": {
+      "post": {
+        "summary": "Revokes an agent. Liquid Gate refuses its payments from this moment. The answer carries the signing request for the ledger's revoke (only the organisation can sign it), which removes the authority on the ledger itself.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent, revoked, with the signing request for the ledger.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/v1/signing-requests/{signing_request_id}": {
+      "get": {
+        "summary": "A signing request's status.",
+        "x-milestone": 6,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningRequest"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "signing_request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Delivers the organisation's signature for one signing request: opening an account, registering an agent, or revoking one. One route for all three. Liquid Gate checks the signature against the prepared transaction it stored, byte for byte, then submits it.",
+        "x-milestone": 6,
+        "security": [
+          {
+            "organisation_api_key": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted: submitted to the ledger. Poll for confirmed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningRequest"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: this request was already signed, or has expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key, or a revoked one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Signature"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "signing_request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Decimal": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+        "description": "A decimal amount: no sign, exponent, spaces or leading zeros."
+      },
+      "FeeLeg": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instrument_admin",
+          "instrument_id",
+          "amount"
+        ],
+        "properties": {
+          "instrument_admin": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instrument_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Decimal"
+          }
+        }
+      },
+      "Fees": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rail",
+          "fees"
+        ],
+        "properties": {
+          "rail": {
+            "type": "string"
+          },
+          "fees": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/FeeLeg"
+            }
+          }
+        }
+      },
+      "CantonPayment": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The signed fields of C8's v3 canonical message, in its order.",
+        "required": [
+          "sender",
+          "provider",
+          "registration_id",
+          "receiver",
+          "amount",
+          "instrument_admin",
+          "instrument_id",
+          "fees",
+          "nonce",
+          "expiry_micros",
+          "memo"
+        ],
+        "properties": {
+          "sender": {
+            "type": "string",
+            "minLength": 1
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "registration_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "receiver": {
+            "type": "string",
+            "minLength": 1
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "instrument_admin": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instrument_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fees": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/FeeLeg"
+            }
+          },
+          "nonce": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expiry_micros": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "memo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "PaymentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "payment_id",
+          "rail",
+          "payment",
+          "signature"
+        ],
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "pattern": "^pay_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "payment": {
+            "$ref": "#/components/schemas/CantonPayment"
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{2,160}$",
+            "description": "The agent's DER signature over the canonical message, hex."
+          }
+        }
+      },
+      "Payment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "payment_id",
+          "status"
+        ],
+        "description": "Every answer about one payment.",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "pattern": "^pay_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "settled",
+              "refused",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "receiver_not_allowed",
+              "rail_not_funded",
+              "agent_not_active",
+              "agent_revoked",
+              "no_budget",
+              "over_payment_limit",
+              "over_daily_limit",
+              "over_max_fee",
+              "possible_duplicate",
+              "insufficient_funds",
+              "fee_changed",
+              "wrong_nonce",
+              "expired",
+              "earlier_payment_failed",
+              "rejected_by_ledger",
+              "too_many_attempts",
+              "not_received",
+              "invalid_request"
+            ]
+          },
+          "next_nonce": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "receiver": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "memo": {
+            "type": "string"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "detail"
+        ],
+        "description": "Every error that is not an answer about a payment.",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_request",
+              "unauthenticated",
+              "not_found",
+              "conflict",
+              "unavailable",
+              "internal"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "SignUpRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "email",
+          "invite"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320
+          },
+          "invite": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "SignUp": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "organisation_id",
+          "api_key"
+        ],
+        "properties": {
+          "organisation_id": {
+            "type": "string"
+          },
+          "api_key": {
+            "type": "string",
+            "pattern": "^lg_(live|test)_[A-Za-z0-9]{43,}$",
+            "description": "Shown once. At least 256 bits."
+          }
+        }
+      },
+      "RailAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rail",
+          "public_key_hex"
+        ],
+        "properties": {
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "public_key_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The organisation's Ed25519 public key: 32 bytes, hex."
+          }
+        }
+      },
+      "RailAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rail_account_id",
+          "rail",
+          "status"
+        ],
+        "properties": {
+          "rail_account_id": {
+            "type": "string"
+          },
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "party_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "failed"
+            ]
+          },
+          "signing_request": {
+            "$ref": "#/components/schemas/SigningRequest"
+          }
+        }
+      },
+      "SigningRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "signing_request_id",
+          "purpose",
+          "status"
+        ],
+        "description": "Something only the organisation can sign. Liquid Gate prepares it on the ledger and keeps the prepared transaction; the organisation signs its hash with its own key.",
+        "properties": {
+          "signing_request_id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "open_account",
+              "register_agent",
+              "revoke_agent"
+            ]
+          },
+          "hash_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{2,128}$",
+            "description": "What to sign: the prepared transaction's hash."
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "ed25519"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "RFC 3339. Unsigned after this, it is dropped."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_signature",
+              "submitted",
+              "confirmed",
+              "failed"
+            ]
+          }
+        }
+      },
+      "Signature": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "signature_hex",
+          "signed_by"
+        ],
+        "properties": {
+          "signature_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$",
+            "description": "Ed25519 over the hash: 64 bytes, hex."
+          },
+          "signed_by": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The key's fingerprint, as in the party id."
+          }
+        }
+      },
+      "Budget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instrument",
+          "per_payment",
+          "daily",
+          "max_fee"
+        ],
+        "description": "One instrument's limits. The key scenario: 50 CC per payment, 500 CC a day.",
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The instrument's symbol, e.g. CC."
+          },
+          "per_payment": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "daily": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "max_fee": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "duplicate_window_seconds": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Receiver": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "rail",
+          "address"
+        ],
+        "description": "One approved receiver. The label is the name the model uses in pay().",
+        "properties": {
+          "label": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,64}$"
+          },
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "AgentRegistration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "rail",
+          "agent_public_key_der_hex",
+          "budgets",
+          "receivers"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
+          },
+          "agent_public_key_der_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{2,256}$",
+            "description": "The agent's secp256k1 public key, DER, hex."
+          },
+          "budgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Budget"
+            }
+          },
+          "receivers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Receiver"
+            }
+          },
+          "max_expiry_seconds": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "Agent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "agent_id",
+          "status"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "revoked"
+            ]
+          },
+          "registration_id": {
+            "type": "string"
+          },
+          "signing_request": {
+            "$ref": "#/components/schemas/SigningRequest"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "organisation_api_key": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The organisation's API key (lg_live_… or lg_test_…). Organisation routes only: an agent's host never holds one; the agent signs with its own key instead."
+      }
+    }
+  },
+  "x-open": [
+    "Deposits: create a transfer preapproval when the account opens, with the same one signature, so CC can arrive without the organisation signing each deposit? Check with C8 whether it expires and who renews it.",
+    "The organisation's signing tool for v0.1: a command in the SDK package (`liquidgate org ...`) that keeps the organisation's key in a file or its own key service. Its shape is milestone 6's.",
+    "Changing a budget or the receivers after registration: milestone 7."
+  ]
+}

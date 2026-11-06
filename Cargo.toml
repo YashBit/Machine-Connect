@@ -40,8 +40,18 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # them: uuid for row ids (the uuid crate is pinned to 1.28.0 in Cargo.lock).
 sqlx = { version = "0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate", "uuid"] }
 
-# Tests
+# Milestone 5 (lg-api). axum 0.8.9 (14 Apr 2026) with only what the routes use; its
+# mime is pinned to 0.3.17 in Cargo.lock (0.3.18 is days old). serde moved here from
+# the test group: lg-api reads and writes JSON. tower and http-body-util are already
+# locked through reqwest, and serve the route tests.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 serde = { version = "1", features = ["derive"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+# lg/request/v1 hashes the request body. Already locked through k256 and sqlx.
+sha2 = "0.10"
+
+# Tests
 proptest = "1"
 wiremock = "0.6"
 

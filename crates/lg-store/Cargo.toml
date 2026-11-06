@@ -12,6 +12,7 @@ sqlx.workspace = true
 
 [dev-dependencies]
 lg-testkit.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 
 [lints]

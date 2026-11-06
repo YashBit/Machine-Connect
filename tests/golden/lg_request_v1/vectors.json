@@ -1,0 +1,161 @@
+{
+  "about": "lg/request/v1 vectors from tools/interop/request_v1_vectors.py (Python cryptography). Compare messages exactly; verify signatures; never compare signature bytes.",
+  "public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a03420004989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+  "cases": [
+    {
+      "name": "a status read",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": "",
+      "expected_message": "lg/request/v1|reg-0001|1900000000|n0190b1a27c3d7e4f|GET|/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b|e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature_der_hex": "304402205e6c32cda534bda57f5b35acbeb9d61e603a91c4b266b8ad1b55e2bd39e21be3022015759136f4084b5d06acf79ef5279657e8fb4da92f0a7965e8a825f818cdf256",
+      "must_verify": true
+    },
+    {
+      "name": "a request with a body",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000060,
+      "nonce": "n-2_aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "method": "POST",
+      "path": "/v1/example",
+      "body_hex": "7b226e6f7465223a22636166c3a9207c203432227d",
+      "expected_message": "lg/request/v1|reg-0001|1900000060|n-2_aaaaaaaaaaaaaaaaaaaaaaaaaaaa|POST|/v1/example|ca179c257106224439b3ac0420dad720975392ddd81d388fd00e83a0cae52f70",
+      "signature_der_hex": "30440220063e89ca4ba6bd7e4b4e04a434192e0915e4b5e960cbc85f5c4b052fe065c17002206bdefc592e186bf76f8a570d12bd21ee701ac43324c8a5613e054d6fba5cedb3",
+      "must_verify": true
+    },
+    {
+      "name": "signed for another path",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": "",
+      "expected_message": "lg/request/v1|reg-0001|1900000000|n0190b1a27c3d7e4f|GET|/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b|e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature_der_hex": "3046022100d5868c28d0ea8bb85eea136d8b700033358c280879bb7cd4c1004f7af8a1f817022100c46aea4371d205d2f293c9212b97c7c5da85e533576b5e1747d89714c3974cca",
+      "must_verify": false
+    },
+    {
+      "name": "signed for another body",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000060,
+      "nonce": "n-2_aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "method": "POST",
+      "path": "/v1/example",
+      "body_hex": "7b226e6f7465223a22636166c3a9207c203432227d",
+      "expected_message": "lg/request/v1|reg-0001|1900000060|n-2_aaaaaaaaaaaaaaaaaaaaaaaaaaaa|POST|/v1/example|ca179c257106224439b3ac0420dad720975392ddd81d388fd00e83a0cae52f70",
+      "signature_der_hex": "304602210090742db6ad6f3071af7c741ca214991b4369d83ee6ec4a636a9158a9d7df43f2022100f57b2455bb6e095dac1514e2f98bc9bb8063d9023202e8c693d53b3999bc5dcc",
+      "must_verify": false
+    },
+    {
+      "name": "a payment message signed by the same key",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": "",
+      "expected_message": "lg/request/v1|reg-0001|1900000000|n0190b1a27c3d7e4f|GET|/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b|e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature_der_hex": "3045022100a3d4b331ea3c5f7c207479e218916428fd6f6003a2d5fb693cfda21a9a94806c02203dff499866e7c432a57724d59e491ed88d91abe119fe49121d939e84c321c143",
+      "must_verify": false
+    },
+    {
+      "name": "signed by another key",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": "",
+      "expected_message": "lg/request/v1|reg-0001|1900000000|n0190b1a27c3d7e4f|GET|/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b|e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature_der_hex": "304502210098c524da0d90d1c000d809fb157475bdc1324b177c2185837f99d6ff8f67b60e02205bb7539d09966d59856c40e5774ac234b6ab4d1655a61e0d1081029a2e06f1ca",
+      "must_verify": false
+    }
+  ],
+  "refused": [
+    {
+      "name": "an empty registration id",
+      "registration_id": "",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": ""
+    },
+    {
+      "name": "a registration id with a bar",
+      "registration_id": "reg|1",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": ""
+    },
+    {
+      "name": "a zero timestamp",
+      "registration_id": "reg-0001",
+      "timestamp": 0,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": ""
+    },
+    {
+      "name": "a nonce too short",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "abc",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": ""
+    },
+    {
+      "name": "a nonce with a bar",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f|x",
+      "method": "GET",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": ""
+    },
+    {
+      "name": "a lowercase method",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "get",
+      "path": "/v1/payments/pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+      "body_hex": ""
+    },
+    {
+      "name": "a path without a leading slash",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "v1/x",
+      "body_hex": ""
+    },
+    {
+      "name": "a path with a bar",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/a|b",
+      "body_hex": ""
+    },
+    {
+      "name": "a path with a space",
+      "registration_id": "reg-0001",
+      "timestamp": 1900000000,
+      "nonce": "n0190b1a27c3d7e4f",
+      "method": "GET",
+      "path": "/v1/a b",
+      "body_hex": ""
+    }
+  ]
+}

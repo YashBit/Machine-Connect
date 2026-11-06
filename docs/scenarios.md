@@ -138,3 +138,17 @@ CI runs L0–L3 on every push; L4 and L5 on demand.
 | HLD-04 | Two payments racing for one budget queue on its row lock and can't both fit | L1 | crates/lg-store/tests/l1_money.rs | active |
 | INT-05 | A repeated request returns the first intent; a different payment under a used idempotency key is refused; fees are stored once, in order | L1 | crates/lg-store/tests/l1_money.rs | active |
 | INT-06 | Intents move into a batch, back to pending on a requeue (counting the attempt), and out to executed or dropped only from the state each step expects | L1 | crates/lg-store/tests/l1_money.rs | active |
+| API-01 | The model sees exactly two tools, `pay` and `payment_status`, with closed inputs; `pay` answers pending, refused or unconfirmed, and `payment_status` any of the five statuses | L0 | tools/spec_check.py | active |
+| API-02 | The tools' amount, memo and payment-id rules match lg-core's and the database's | L0 | tools/spec_check.py | active |
+| API-03 | Every reason code is unique, fits the database's pattern, and its message tells the model that nothing was paid | L0 | tools/spec_check.py | active |
+| API-04 | Every refusal a budget hold gives is in the reasons catalogue | L0 | crates/lg-store/src/budgets.rs | active |
+| API-05 | lg-core's reason codes and statuses are exactly those in spec/, both ways | L0 | crates/lg-core/src/payment.rs | active |
+| API-06 | A payment id is `pay_` and a lowercase, hyphenated UUID; anything else is refused | L0 | crates/lg-core/src/payment.rs | active |
+| API-07 | `GET /v1/fees` answers the fee legs to sign; a missing rail is `invalid_request` and never reaches the engine | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
+| API-08 | `POST /v1/payments` answers 200 when accepted and 422 with the reason and next nonce when refused; a malformed body, unknown field or bad payment id is 400 and never reaches the engine | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
+| API-09 | `GET /v1/payments/{id}` needs the agent's signed `lg-` headers (else 401, engine never asked); not received is 404; unavailable is 503; internal errors show no internals | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
+| API-10 | Every worked case in the HTTP API matches its schemas; the API's reason codes, statuses, payment-id and amount rules match the tools and the reasons list | L0 | tools/spec_check.py | active |
+| API-11 | Every worked case in the HTTP API runs through the real routes and gets exactly the documented status and body | L0 | crates/lg-api/tests/l0_agent_routes.rs | active |
+| REQ-01 | An agent request's message is `lg/request/v1` and six fields in order, the body as its SHA-256; a field that can't be signed is refused | L0 | crates/lg-core/src/request_v1.rs | active |
+| REQ-02 | Request messages match an independent implementation byte for byte, and its signatures verify exactly when they should: never for another path, another body, another key, or a payment's message | L0 | crates/lg-core/tests/golden_request_v1.rs | active |
+| API-12 | Every route in the HTTP API is built (with worked cases) or planned (naming its milestone); every reference resolves; organisation routes need the API key, sign-up needs an invite, agent routes never take one | L0 | tools/spec_check.py | active |
