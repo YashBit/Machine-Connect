@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH stale AS (\n               SELECT id FROM jobs\n               WHERE kind = $1 AND status = 'processing' AND lease_until < now()\n               ORDER BY lease_until, id\n               LIMIT $4\n               FOR UPDATE SKIP LOCKED\n           )\n           UPDATE jobs AS j\n           SET status = CASE WHEN j.attempts < j.max_attempts\n                             THEN 'processing' ELSE 'failed' END,\n               lease_owner = CASE WHEN j.attempts < j.max_attempts THEN $2::text END,\n               lease_until = CASE WHEN j.attempts < j.max_attempts\n                                  THEN now() + $3::bigint * interval '1 millisecond' END,\n               attempts = CASE WHEN j.attempts < j.max_attempts\n                               THEN j.attempts + 1 ELSE j.attempts END,\n               completed_at = CASE WHEN j.attempts < j.max_attempts THEN NULL ELSE now() END,\n               last_error_reason = CASE WHEN j.attempts < j.max_attempts\n                                        THEN j.last_error_reason ELSE $5 END\n           FROM stale\n           WHERE j.id = stale.id\n           RETURNING j.id AS \"id!\", j.organisation_id AS \"organisation_id!\", j.kind AS \"kind!\",\n                     j.payload::text AS \"payload!\", j.attempts AS \"attempts!\",\n                     j.max_attempts AS \"max_attempts!\", j.status AS \"status!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "organisation_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "payload!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "attempts!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "max_attempts!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "status!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7612cba1da496d181e64889ebeea00750c083e79833a1d86d64a50551f8699cd"
+}

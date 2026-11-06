@@ -32,4 +32,6 @@ ids! {
     HoldId,
     /// A submission, which is also a drain batch's id (`submissions.id`).
     SubmissionId,
+    /// A background job (`jobs.id`).
+    JobId,
 }
