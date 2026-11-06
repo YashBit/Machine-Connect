@@ -116,7 +116,7 @@ pub async fn hold(
         .amount
         .checked_add(hold.fee)
         .map_err(|error| StoreError::Other(error.to_string()))?;
-    let used = used_in_window(&mut **tx, hold.budget).await?;
+    let used = used_in_window(tx, hold.budget).await?;
     let fits = match used.checked_add(total) {
         Ok(after) => after <= units::from_db(&limits.daily)?,
         Err(_) => false,

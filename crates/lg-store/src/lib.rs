@@ -43,8 +43,16 @@ mod tests {
         let mut count: i64 = 0;
         for migration in MIGRATOR.iter() {
             count += 1;
-            assert_eq!(migration.version, count, "{} is out of sequence", migration.description);
-            assert!(!migration.no_tx, "{} must run in a transaction", migration.description);
+            assert_eq!(
+                migration.version, count,
+                "{} is out of sequence",
+                migration.description
+            );
+            assert!(
+                !migration.no_tx,
+                "{} must run in a transaction",
+                migration.description
+            );
         }
         assert!(count >= 1, "no migrations found");
         let first = MIGRATOR.iter().next().map(|m| m.description.to_string());

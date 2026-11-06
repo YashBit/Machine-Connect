@@ -34,7 +34,9 @@ async fn place(pool: &PgPool, hold: &NewHold) -> HoldOutcome {
 
 async fn used(pool: &PgPool, world: &World) -> lg_core::Amount {
     let mut conn = pool.acquire().await.unwrap();
-    budgets::used_in_window(&mut conn, world.budget).await.unwrap()
+    budgets::used_in_window(&mut conn, world.budget)
+        .await
+        .unwrap()
 }
 
 #[sqlx::test(migrator = "lg_store::MIGRATOR")]
@@ -45,9 +47,18 @@ async fn hld_02_a_hold_within_its_limits_is_placed_and_one_over_any_limit_writes
     let intent = db::intent(&pool, &world, 0, cc(50)).await;
 
     // 51 CC is over the 50 CC per payment; a 2 CC fee is over the 1 CC maximum.
-    assert_eq!(place(&pool, &hold_of(&world, intent, 51, 0)).await, HoldOutcome::OverPaymentLimit);
-    assert_eq!(place(&pool, &hold_of(&world, intent, 10, 2)).await, HoldOutcome::OverMaxFee);
-    let elsewhere = NewHold { budget: BudgetId(Uuid::nil()), ..hold_of(&world, intent, 10, 0) };
+    assert_eq!(
+        place(&pool, &hold_of(&world, intent, 51, 0)).await,
+        HoldOutcome::OverPaymentLimit
+    );
+    assert_eq!(
+        place(&pool, &hold_of(&world, intent, 10, 2)).await,
+        HoldOutcome::OverMaxFee
+    );
+    let elsewhere = NewHold {
+        budget: BudgetId(Uuid::nil()),
+        ..hold_of(&world, intent, 10, 0)
+    };
     assert_eq!(place(&pool, &elsewhere).await, HoldOutcome::NoBudget);
     assert_eq!(used(&pool, &world).await, cc(0), "a refusal writes nothing");
 
@@ -55,7 +66,10 @@ async fn hld_02_a_hold_within_its_limits_is_placed_and_one_over_any_limit_writes
     let held = place(&pool, &hold_of(&world, intent, 50, 1)).await;
     assert!(matches!(held, HoldOutcome::Held(_)), "{held:?}");
     assert_eq!(used(&pool, &world).await, cc(51));
-    assert_eq!(HoldOutcome::OverMaxFee.refusal_reason(), Some("over_max_fee"));
+    assert_eq!(
+        HoldOutcome::OverMaxFee.refusal_reason(),
+        Some("over_max_fee")
+    );
     assert_eq!(held.refusal_reason(), None);
 }
 
@@ -67,7 +81,10 @@ async fn hld_03_the_24_hour_window_counts_open_and_posted_holds_not_voided_ones(
     let mut paid = Vec::new();
     for nonce in 0..10 {
         let intent = db::intent(&pool, &world, nonce, cc(50)).await;
-        assert!(matches!(place(&pool, &hold_of(&world, intent, 50, 0)).await, HoldOutcome::Held(_)));
+        assert!(matches!(
+            place(&pool, &hold_of(&world, intent, 50, 0)).await,
+            HoldOutcome::Held(_)
+        ));
         paid.push(intent);
     }
     let next = db::intent(&pool, &world, 10, cc(50)).await;
@@ -78,14 +95,37 @@ async fn hld_03_the_24_hour_window_counts_open_and_posted_holds_not_voided_ones(
 
     // Posting keeps a hold counted; voiding frees it. A hold is settled once.
     let mut conn = pool.acquire().await.unwrap();
-    assert_eq!(budgets::settle_holds(&mut conn, paid[0], Settlement::Post).await.unwrap(), 1);
-    assert_eq!(budgets::settle_holds(&mut conn, paid[1], Settlement::Void).await.unwrap(), 1);
-    assert_eq!(budgets::settle_holds(&mut conn, paid[1], Settlement::Void).await.unwrap(), 0);
-    assert_eq!(budgets::settle_holds(&mut conn, paid[1], Settlement::Post).await.unwrap(), 0);
+    assert_eq!(
+        budgets::settle_holds(&mut conn, paid[0], Settlement::Post)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        budgets::settle_holds(&mut conn, paid[1], Settlement::Void)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        budgets::settle_holds(&mut conn, paid[1], Settlement::Void)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        budgets::settle_holds(&mut conn, paid[1], Settlement::Post)
+            .await
+            .unwrap(),
+        0
+    );
     drop(conn);
     assert_eq!(used(&pool, &world).await, cc(450));
 
-    assert!(matches!(place(&pool, &hold_of(&world, next, 50, 0)).await, HoldOutcome::Held(_)));
+    assert!(matches!(
+        place(&pool, &hold_of(&world, next, 50, 0)).await,
+        HoldOutcome::Held(_)
+    ));
 }
 
 #[sqlx::test(migrator = "lg_store::MIGRATOR")]
@@ -93,14 +133,19 @@ async fn hld_04_two_payments_racing_for_one_budget_cannot_both_fit(pool: PgPool)
     let world = db::world(&pool).await;
     for nonce in 0..9 {
         let intent = db::intent(&pool, &world, nonce, cc(50)).await;
-        assert!(matches!(place(&pool, &hold_of(&world, intent, 50, 0)).await, HoldOutcome::Held(_)));
+        assert!(matches!(
+            place(&pool, &hold_of(&world, intent, 50, 0)).await,
+            HoldOutcome::Held(_)
+        ));
     }
     // 450 CC used: room for one more 50 CC payment, not two.
     let first = db::intent(&pool, &world, 9, cc(50)).await;
     let second = db::intent(&pool, &world, 10, cc(50)).await;
 
     let mut first_tx = pool.begin().await.unwrap();
-    let held = budgets::hold(&mut first_tx, &hold_of(&world, first, 50, 0)).await.unwrap();
+    let held = budgets::hold(&mut first_tx, &hold_of(&world, first, 50, 0))
+        .await
+        .unwrap();
     assert!(matches!(held, HoldOutcome::Held(_)));
 
     // The second waits on the budget's row lock until the first commits.
@@ -108,10 +153,16 @@ async fn hld_04_two_payments_racing_for_one_budget_cannot_both_fit(pool: PgPool)
     let racer_hold = hold_of(&world, second, 50, 0);
     let racer = tokio::spawn(async move { place(&racer_pool, &racer_hold).await });
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(!racer.is_finished(), "the second hold must wait for the first to commit");
+    assert!(
+        !racer.is_finished(),
+        "the second hold must wait for the first to commit"
+    );
 
     first_tx.commit().await.unwrap();
-    assert_eq!(racer.await.unwrap(), HoldOutcome::OverDailyLimit { used: cc(500) });
+    assert_eq!(
+        racer.await.unwrap(),
+        HoldOutcome::OverDailyLimit { used: cc(500) }
+    );
 }
 
 #[sqlx::test(migrator = "lg_store::MIGRATOR")]
@@ -140,9 +191,18 @@ async fn int_05_a_repeated_request_returns_the_first_intent_and_a_reused_key_is_
     let Inserted::New(first) = intents::insert(&mut tx, &request).await.unwrap() else {
         panic!("the first request makes a new intent");
     };
-    assert_eq!(intents::insert(&mut tx, &request).await.unwrap(), Inserted::Repeat(first));
-    let different = NewIntent { signature: &[9, 9, 9], ..request };
-    assert_eq!(intents::insert(&mut tx, &different).await.unwrap(), Inserted::KeyReused(first));
+    assert_eq!(
+        intents::insert(&mut tx, &request).await.unwrap(),
+        Inserted::Repeat(first)
+    );
+    let different = NewIntent {
+        signature: &[9, 9, 9],
+        ..request
+    };
+    assert_eq!(
+        intents::insert(&mut tx, &different).await.unwrap(),
+        Inserted::KeyReused(first)
+    );
     tx.commit().await.unwrap();
 
     let stored: Vec<(String, String)> = sqlx::query_as(
@@ -155,7 +215,11 @@ async fn int_05_a_repeated_request_returns_the_first_intent_and_a_reused_key_is_
     .await
     .unwrap();
     let expected = (cc(10).units().to_string(), cc(1).units().to_string());
-    assert_eq!(stored, vec![expected], "one intent, its one fee, stored once");
+    assert_eq!(
+        stored,
+        vec![expected],
+        "one intent, its one fee, stored once"
+    );
 }
 
 #[sqlx::test(migrator = "lg_store::MIGRATOR")]
@@ -166,8 +230,19 @@ async fn int_06_intents_move_only_from_the_state_each_step_expects(pool: PgPool)
     let mut conn = pool.acquire().await.unwrap();
 
     let batch = db::batch(&pool, &world).await;
-    assert_eq!(intents::take_into_batch(&mut conn, batch, &[a, b]).await.unwrap(), 2);
-    assert_eq!(intents::take_into_batch(&mut conn, batch, &[a]).await.unwrap(), 0, "already draining");
+    assert_eq!(
+        intents::take_into_batch(&mut conn, batch, &[a, b])
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        intents::take_into_batch(&mut conn, batch, &[a])
+            .await
+            .unwrap(),
+        0,
+        "already draining"
+    );
 
     // A definite rejection: back to pending, batch cleared, one attempt counted.
     assert_eq!(intents::requeue_batch(&mut conn, batch).await.unwrap(), 2);
@@ -180,19 +255,37 @@ async fn int_06_intents_move_only_from_the_state_each_step_expects(pool: PgPool)
     assert_eq!((attempts, submission), (1, None));
 
     let retry = db::batch(&pool, &world).await;
-    assert_eq!(intents::take_into_batch(&mut conn, retry, &[a, b]).await.unwrap(), 2);
-    assert_eq!(intents::mark_executed(&mut conn, retry, &[a]).await.unwrap(), 1);
-    assert_eq!(intents::drop_intents(&mut conn, &[a, b], "expired").await.unwrap(), 1, "only b");
+    assert_eq!(
+        intents::take_into_batch(&mut conn, retry, &[a, b])
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        intents::mark_executed(&mut conn, retry, &[a])
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        intents::drop_intents(&mut conn, &[a, b], "expired")
+            .await
+            .unwrap(),
+        1,
+        "only b"
+    );
 
-    let states: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT status, drop_reason FROM intents WHERE id = ANY($1) ORDER BY nonce",
-    )
-    .bind(vec![a.0, b.0])
-    .fetch_all(&pool)
-    .await
-    .unwrap();
+    let states: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT status, drop_reason FROM intents WHERE id = ANY($1) ORDER BY nonce")
+            .bind(vec![a.0, b.0])
+            .fetch_all(&pool)
+            .await
+            .unwrap();
     assert_eq!(
         states,
-        vec![("executed".to_owned(), None), ("dropped".to_owned(), Some("expired".to_owned()))]
+        vec![
+            ("executed".to_owned(), None),
+            ("dropped".to_owned(), Some("expired".to_owned()))
+        ]
     );
 }

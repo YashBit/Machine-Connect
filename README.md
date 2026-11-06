@@ -1,24 +1,52 @@
-# Liquid Gate
+# Local environment
 
-Lets an organisation's LLMs pay on a ledger without the organisation signing each
-payment and without the LLM ever holding the organisation's key. Rust backend,
-Python SDK. Canton first (v0.1), Arc next (v0.2).
+## Postgres (L1 tests, and checking queries while building)
 
-| Read | For |
+One Postgres 18 in Docker, defined in `compose.yml`, with its settings in `local.env`.
+CI starts the same file.
+
+**Once per machine:**
+
+```bash
+cd "$(git rev-parse --show-toplevel)" \
+&& cp dev/local.env .env \
+&& cargo install sqlx-cli --version 0.8.6 --locked --no-default-features --features postgres
+```
+
+`.env` is ignored by git; sqlx reads `DATABASE_URL` from it.
+
+**Everyday:**
+
+| Task | Command |
 |---|---|
-| [`PROGRESS.md`](PROGRESS.md) | Where we are, what's next, decisions in flight. **Start here.** |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | The eight principles, branches, versions, tests, docs. |
-| [`docs/architecture.md`](docs/architecture.md) | The crates, how they depend on each other, how a payment flows. |
-| [`docs/scenarios.md`](docs/scenarios.md) | Every scenario we test, its level, and its test. |
-| [`docs/BUILD_README.md`](docs/BUILD_README.md) | The full design and build plan. |
+| Start (safe to repeat) | `docker compose -f dev/compose.yml up -d --wait` |
+| Apply new migrations to the dev database | `sqlx migrate run --source crates/lg-store/migrations` |
+| See which migrations are applied | `sqlx migrate info --source crates/lg-store/migrations` |
+| Open a SQL prompt | `docker compose -f dev/compose.yml exec postgres psql -U lg -d liquid_gate` |
+| Stop (keeps the data) | `docker compose -f dev/compose.yml stop` |
+| Start over (deletes the data) | `docker compose -f dev/compose.yml down -v` |
 
-## Run
+**After changing a query or a migration** (CI tells you if you forget):
 
+```bash
+cd "$(git rev-parse --show-toplevel)" \
+&& sqlx migrate run --source crates/lg-store/migrations \
+&& (cd crates/lg-store && cargo sqlx prepare) \
+&& git add crates/lg-store/.sqlx
 ```
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-python3 tools/archcheck/archcheck.py      # dependency rules
-python3 tools/scenarios_check.py          # every scenario has its test
-```
 
-rustup installs the pinned toolchain (`rust-toolchain.toml`) on first use.
+The build checks `lg-store`'s queries against the dev database. `cargo sqlx prepare`
+saves those checks in `crates/lg-store/.sqlx`, so CI builds without a database
+(`SQLX_OFFLINE=true`).
+
+**Two kinds of database live on this one server:**
+
+- `liquid_gate`, the dev database. It keeps its data, and the build checks
+  `lg-store`'s queries against its tables, so apply new migrations to it.
+- A fresh database for each L1 test. `#[sqlx::test]` creates it from `DATABASE_URL`,
+  applies every migration, runs the test, and drops it. Tests never see each other's
+  rows or the dev database's.
+
+## Splice LocalNet (L4)
+
+Start-up notes and scripts arrive here, including uploading C8's DAR.

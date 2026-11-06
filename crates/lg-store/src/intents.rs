@@ -157,7 +157,10 @@ pub async fn take_into_batch(
 
 /// Puts a definitely rejected batch's intents back (A3.5): `draining → pending`, with
 /// the batch cleared and one more attempt counted. Holds and reservations stay.
-pub async fn requeue_batch(conn: &mut PgConnection, batch: SubmissionId) -> Result<u64, StoreError> {
+pub async fn requeue_batch(
+    conn: &mut PgConnection,
+    batch: SubmissionId,
+) -> Result<u64, StoreError> {
     let moved = sqlx::query!(
         "UPDATE intents SET status = 'pending', submission_id = NULL, attempts = attempts + 1
          WHERE submission_id = $1 AND status = 'draining'",

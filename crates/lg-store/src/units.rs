@@ -31,7 +31,14 @@ mod tests {
             let amount = Amount::from_units(units).unwrap_or_default();
             assert_eq!(from_db(&to_db(amount)), Ok(amount));
         }
-        for bad in ["", "1.5", "-1", "1e3", " 1", "100000000000000000000000000000000000000"] {
+        for bad in [
+            "",
+            "1.5",
+            "-1",
+            "1e3",
+            " 1",
+            "100000000000000000000000000000000000000",
+        ] {
             assert!(matches!(from_db(bad), Err(StoreError::Other(_))), "{bad:?}");
         }
     }

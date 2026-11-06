@@ -51,11 +51,12 @@ pub struct World {
 
 /// Makes a [`World`].
 pub async fn world(pool: &PgPool) -> World {
-    let organisation: Uuid =
-        sqlx::query_scalar("INSERT INTO organisations (name) VALUES ('Research firm') RETURNING id")
-            .fetch_one(pool)
-            .await
-            .expect("organisation");
+    let organisation: Uuid = sqlx::query_scalar(
+        "INSERT INTO organisations (name) VALUES ('Research firm') RETURNING id",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("organisation");
 
     let instrument: Uuid = sqlx::query_scalar(
         "INSERT INTO instruments (rail, symbol, admin, ledger_id, decimals)
