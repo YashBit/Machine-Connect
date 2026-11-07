@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs\n         SET status = 'completed', lease_owner = NULL, lease_until = NULL, completed_at = now()\n         WHERE id = $1 AND status = 'processing' AND lease_owner = $2 AND attempts = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a1eccf580f8eac91087d2c0c532b1e8c219b5d79ee31d2096ca90372682e7d6f"
+}

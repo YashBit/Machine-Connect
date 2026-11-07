@@ -9,8 +9,8 @@ or a client secret; depend on anything above `lg-rail`. Only `lg-runtime` names 
 crate (checked by `tools/archcheck`).
 
 **Built in:** milestone 3 (the client). `Rail` for Canton arrives with the milestones
-that use it: reading delegations with registration (6), the grouped transfer with the
-drain (8).
+that use it: reading delegations with registration (7), the grouped transfer with the
+drain (9).
 **Tested at:** L0 (each module's logic), L3 (the real HTTP stack against a mock
 participant and a mock Keycloak), L4 (a smoke test on LocalNet, run on demand).
 **Scenarios:** CER, CLI, TOK, NET, LNT in `docs/scenarios.md`.
@@ -26,5 +26,5 @@ participant and a mock Keycloak), L4 (a smoke test on LocalNet, run on demand).
 `lg-runtime`'s job.
 
 Not ported yet: the client's short-circuit callback (no caller in the files we have;
-party allocation in milestone 5 may need it); metrics and logging (they arrive with
-tracing); TLS (with DevNet, milestone 10).
+party allocation in milestone 6 may need it); metrics and logging (they arrive with
+tracing); TLS (with DevNet, milestone 11).

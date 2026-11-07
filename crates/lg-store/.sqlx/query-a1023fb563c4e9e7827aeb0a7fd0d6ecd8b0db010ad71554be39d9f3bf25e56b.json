@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE chain AS (\n               SELECT l.from_status, l.to_status, l.detail, 1 AS step\n               FROM transaction_log AS l\n               WHERE l.organisation_id = $1 AND l.submission_id = $2\n                 AND l.from_status IS NULL\n             UNION ALL\n               SELECT l.from_status, l.to_status, l.detail, c.step + 1\n               FROM chain AS c\n               JOIN transaction_log AS l\n                 ON l.organisation_id = $1 AND l.submission_id = $2\n                AND l.from_status = c.to_status\n               WHERE c.step < 32\n           )\n           SELECT from_status AS \"from_status?\", to_status AS \"to_status!\",\n                  detail::text AS \"detail?\",\n                  (SELECT count(*) FROM transaction_log\n                   WHERE organisation_id = $1 AND submission_id = $2) AS \"logged!\"\n           FROM chain\n           ORDER BY step",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_status?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "to_status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "detail?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "logged!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a1023fb563c4e9e7827aeb0a7fd0d6ecd8b0db010ad71554be39d9f3bf25e56b"
+}

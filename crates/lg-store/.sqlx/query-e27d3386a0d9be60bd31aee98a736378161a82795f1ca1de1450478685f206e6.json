@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH stale AS (\n               SELECT id FROM submissions\n               WHERE rail = 'canton'\n                 AND status IN ('preflight', 'submitted')\n                 AND (lease_until IS NULL OR lease_until < now())\n               ORDER BY lease_until NULLS FIRST, id\n               LIMIT $3\n               FOR UPDATE SKIP LOCKED\n           )\n           UPDATE submissions AS s\n           SET lease_owner = $1, lease_until = now() + $2::bigint * interval '1 millisecond'\n           FROM stale\n           WHERE s.id = stale.id\n           RETURNING s.id AS \"id!\", s.organisation_id AS \"organisation_id!\", s.kind AS \"kind!\",\n                     s.status AS \"status!\", s.offset_lower_bound AS \"offset_lower_bound!\",\n                     s.update_id AS \"update_id?\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "organisation_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "offset_lower_bound!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "update_id?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "e27d3386a0d9be60bd31aee98a736378161a82795f1ca1de1450478685f206e6"
+}

@@ -1,9 +1,16 @@
 # lg-testkit
 
-**Job:** test tools shared by every crate (P3): FakeRail (a scripted ledger that can
-reject, time out or crash on cue), a Postgres harness (a fresh schema per test),
-builders for orgs, agents, budgets and intents, crash-point injection.
+**Job:** test tools shared by every crate (P3).
 
-**Must never:** be a normal dependency of anything. Dev-dependency only (checked).
+**Must never:** be a normal dependency of anything. Dev-dependency only (checked by
+`tools/archcheck`).
 
-**Built in:** milestones 2, 3, 6, 7, as each needs it.
+**Built in:** milestones 2 and 4, growing as later milestones need it. Crash-point
+injection arrives with the drain (milestones 8 and 9).
+
+| Module | Gives you |
+|---|---|
+| `agent_key` | `TestAgentKey`: an agent's signing key for tests, built on `k256`, so no test needs `lg-core`'s `signer` feature |
+| `fake_rail` | `FakeRail`: an in-memory Canton-like ledger that can reject, lose an answer or fail a read on cue (`SubmitFault`) |
+| `conformance` | The suite every `Rail` must pass, and the `Harness` a test environment implements to run it |
+| `db` | Builders for L1 tests: `world` makes a complete, valid set of rows (the key scenario's research firm), so a test writes only the rows it is about; `intent`, `batch`; `cc` and the budget's limits |

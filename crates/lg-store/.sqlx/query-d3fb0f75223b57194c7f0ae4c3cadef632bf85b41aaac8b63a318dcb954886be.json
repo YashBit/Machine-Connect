@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO jobs (organisation_id, kind, request_hash, payload, max_attempts)\n         VALUES ($1, $2, $3, $4::text::jsonb, $5)\n         ON CONFLICT ON CONSTRAINT jobs_request DO NOTHING\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bytea",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d3fb0f75223b57194c7f0ae4c3cadef632bf85b41aaac8b63a318dcb954886be"
+}

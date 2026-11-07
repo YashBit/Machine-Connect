@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO submissions (organisation_id, rail, kind, status, detail)\n                 VALUES ($1, 'canton', $2, 'prepare_allowed', $3::text::jsonb)\n                 RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "982b55fb549a7b39b031b16c7c814c231feb03c52f54edd05d32a99a3a2b0d7c"
+}

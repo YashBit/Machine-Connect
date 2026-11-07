@@ -5,4 +5,5 @@ work. Decides *when*.
 
 **Must never:** hold business rules, or depend on `lg-api`.
 
-**Built in:** milestone 7.
+**Built in:** milestone 6 (the job runner, for party allocation) and milestone 9 (drain,
+reconcile, confirmations).

@@ -26,6 +26,19 @@ cd "$(git rev-parse --show-toplevel)" \
 | Stop (keeps the data) | `docker compose -f dev/compose.yml stop` |
 | Start over (deletes the data) | `docker compose -f dev/compose.yml down -v` |
 
+**After changing a query or a migration** (CI tells you if you forget):
+
+```bash
+cd "$(git rev-parse --show-toplevel)" \
+&& sqlx migrate run --source crates/lg-store/migrations \
+&& (cd crates/lg-store && cargo sqlx prepare) \
+&& git add crates/lg-store/.sqlx
+```
+
+The build checks `lg-store`'s queries against the dev database. `cargo sqlx prepare`
+saves those checks in `crates/lg-store/.sqlx`, so CI builds without a database
+(`SQLX_OFFLINE=true`).
+
 **Two kinds of database live on this one server:**
 
 - `liquid_gate`, the dev database. It keeps its data, and the build checks

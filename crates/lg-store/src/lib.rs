@@ -10,8 +10,12 @@
 //! - [`ids`]: a type per table's id, so ids can't be swapped by mistake.
 //! - The repositories: [`budgets`] (holds checked under a row lock), [`intents`]
 //!   (signed payments and their state machine), [`reservations`] (Canton holdings,
-//!   all or none), [`decisions`] (the record, and a payment found by its payment id).
-//!   Jobs and submissions come next.
+//!   all or none), [`decisions`] (the record, and a payment found by its payment id),
+//!   [`jobs`] (background steps, once per request, each held by one worker at a
+//!   time), [`submissions`] (every ledger write and its log: the prepare guard and the
+//!   write-ahead).
+//! - [`lease`]: who holds a job or a submission, and until when, by the database's
+//!   clock.
 //!
 //! Queries are checked against the dev database as the crate builds; CI checks them
 //! against the saved query data in `.sqlx/` instead (`dev/README.md`).
@@ -28,7 +32,10 @@ pub mod decisions;
 pub mod error;
 pub mod ids;
 pub mod intents;
+pub mod jobs;
+pub mod lease;
 pub mod reservations;
+pub mod submissions;
 mod units;
 
 pub use error::{Rule, StoreError, constraint};

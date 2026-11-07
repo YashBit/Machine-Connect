@@ -1,8 +1,39 @@
 # lg-store
 
-**Job:** the Postgres side. The baseline migration, repositories, and every invariant
-of BUILD_README §4 written as a database constraint.
+**Job:** the Postgres side (BUILD_README §4). The migrations, every invariant of §4 as a
+constraint or trigger, and the repositories the engine calls. It keeps what happened and
+refuses what can't happen.
 
-**Must never:** call the network, or hold business rules beyond the invariants.
+**Must never:** call the network or a ledger; hold business rules beyond the invariants
+(what to admit, when to drain: `lg-engine`); open a transaction of its own across a
+network call (rule 2). Every function takes the caller's connection or transaction.
 
-**Built in:** milestone 3. **Tested at:** L1.
+**Built in:** milestone 4. **Tested at:** L0 (pure helpers) and L1 (a real Postgres 18, a
+fresh database per test). **Scenarios:** MIG, DBE, OWN, RAL, INS, AGT, BUD, INT, FEE,
+STM, HLD, APP, RSV, SUB, JOB, KEY, DEC in `docs/scenarios.md`.
+
+| Module | Gives you | Ported from (wallet-backend) |
+|---|---|---|
+| `MIGRATOR` | The embedded migrations: `0001_baseline` (22 tables, every §4 rule), `0002_decisions_by_payment_id` | `0011`, `0029`, `0039`, `0050`–`0052`, as one fresh baseline |
+| `error` | `StoreError`: `Refused` by a named `Rule` (`Taken`, `Unmatched`, `Invalid`, `IllegalMove`, `Immutable`), `Retry`, `Unavailable`, `Other` | — |
+| `ids` | A typed id for every table | — |
+| `lease` | `Lease`: who holds a row, for how long, on the database's clock (D64) | — |
+| `budgets` | `hold` (every limit under a row lock on the budget), `settle_holds`, `used_in_window` | `signed_batch/pool.py` (`admit`, its budget part) |
+| `intents` | `insert` (once per payment id), `take_into_batch`, `requeue_batch`, `mark_executed`, `drop_intents` | `signed_batch/pool.py`, `assembly.py`, `drain.py` |
+| `reservations` | `reserve` (all or none, in a savepoint), `replace`, `settle`, `blocked`, `held_for` | `holding_input_reservations.py` and its repository |
+| `decisions` | `record` (once per payment id), `find_payment` | `ghost_decisions` |
+| `jobs` | `enqueue` (once per request), `take_due`, `complete`, `retry_later`, `fail`, `reclaim` | `registration_allocation_jobs` (`0029`) |
+| `submissions` | `create`, `advance` (the prepare guard, the write-ahead, the byte match), `take_in_flight`, `renew_lease`, `history` | `db/transaction_log.py`, `0011` |
+
+Amounts cross the database as text, in `units.rs` only (D42).
+
+## Run
+
+Start the local Postgres first (`dev/README.md`), then:
+
+```
+cargo test -p lg-store
+```
+
+After changing a query or a migration, re-save `.sqlx` (`dev/README.md`): CI builds
+offline from it.
