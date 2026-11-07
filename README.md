@@ -1,52 +1,53 @@
-# Local environment
+# Liquid Gate
 
-## Postgres (L1 tests, and checking queries while building)
+Liquid Gate lets an organisation's LLMs pay on a ledger without the organisation signing
+each payment, and without the LLM ever holding the organisation's key. The organisation
+signs once to let an agent spend; the agent signs each payment with its own key, inside
+the SDK and out of the model's sight; Liquid Gate checks every payment against the agent's
+budget, records it and submits it. Neither the agent nor Liquid Gate can move funds alone.
 
-One Postgres 18 in Docker, defined in `compose.yml`, with its settings in `local.env`.
-CI starts the same file.
+v0.1 runs on Canton. v0.2 adds Arc.
 
-**Once per machine:**
+## Where to read
 
-```bash
-cd "$(git rev-parse --show-toplevel)" \
-&& cp dev/local.env .env \
-&& cargo install sqlx-cli --version 0.8.6 --locked --no-default-features --features postgres
-```
-
-`.env` is ignored by git; sqlx reads `DATABASE_URL` from it.
-
-**Everyday:**
-
-| Task | Command |
+| File | For |
 |---|---|
-| Start (safe to repeat) | `docker compose -f dev/compose.yml up -d --wait` |
-| Apply new migrations to the dev database | `sqlx migrate run --source crates/lg-store/migrations` |
-| See which migrations are applied | `sqlx migrate info --source crates/lg-store/migrations` |
-| Open a SQL prompt | `docker compose -f dev/compose.yml exec postgres psql -U lg -d liquid_gate` |
-| Stop (keeps the data) | `docker compose -f dev/compose.yml stop` |
-| Start over (deletes the data) | `docker compose -f dev/compose.yml down -v` |
+| `PROGRESS.md` | Where we are, what's next, what's blocked |
+| `docs/BUILD_README.md` | The design, the port map from wallet-backend, the build order |
+| `docs/architecture.md` | The crates, their layers, how a payment flows |
+| `docs/scenarios.md` | Every scenario, and the test that proves it |
+| `docs/adr/` | Each decision, and why |
+| `spec/` | The contracts we own: the HTTP API, the model's two tools, the reason codes |
+| `CONTRIBUTING.md` | The principles, branches, checks, dependencies, and how code from a chat lands |
+| `dev/README.md` | The local environment: Postgres, and LocalNet later |
 
-**After changing a query or a migration** (CI tells you if you forget):
+## Layout
 
-```bash
-cd "$(git rev-parse --show-toplevel)" \
-&& sqlx migrate run --source crates/lg-store/migrations \
-&& (cd crates/lg-store && cargo sqlx prepare) \
-&& git add crates/lg-store/.sqlx
+```
+crates/
+  lg-core/         pure domain: amounts, signing schemes, payment ids and reasons; no I/O
+  lg-rail/         the Rail trait, LedgerError (two outcomes), the retry policy
+  lg-canton/       the Canton rail: participant client, error mapping, Keycloak tokens
+  lg-canton-api/   placeholder (ADR 0003: Canton types are hand-written in lg-canton)
+  lg-store/        Postgres: migrations, every invariant, the repositories
+  lg-engine/       use cases; so far the AgentApi port
+  lg-api/          HTTP only: the agent's routes
+  lg-worker/       loops only (placeholder)
+  lg-runtime/      config, tracing, wiring (placeholder)
+apps/api, apps/worker   the two binaries: startup only
+sdk/python/        the agent SDK (milestone 10)
+spec/              api.openapi.json, agent-tools.json, reasons.json
+tests/golden/      vectors shared by Rust and Python
+tests/testkit/     FakeRail, the Rail conformance suite, database builders
+tests/scenarios/   cross-crate scenario tests
+third_party/       upstream artifacts, pinned with a VERSION file (Canton's openapi, C8's DAR)
+config/canton/     network configs
+dev/               the local environment
+tools/             archcheck, scenarios_check, spec_check, interop
+docs/              BUILD_README, architecture, scenarios, ADRs
 ```
 
-The build checks `lg-store`'s queries against the dev database. `cargo sqlx prepare`
-saves those checks in `crates/lg-store/.sqlx`, so CI builds without a database
-(`SQLX_OFFLINE=true`).
+## Running it
 
-**Two kinds of database live on this one server:**
-
-- `liquid_gate`, the dev database. It keeps its data, and the build checks
-  `lg-store`'s queries against its tables, so apply new migrations to it.
-- A fresh database for each L1 test. `#[sqlx::test]` creates it from `DATABASE_URL`,
-  applies every migration, runs the test, and drops it. Tests never see each other's
-  rows or the dev database's.
-
-## Splice LocalNet (L4)
-
-Start-up notes and scripts arrive here, including uploading C8's DAR.
+The first time on a machine: `dev/README.md`. After that, the checks CI runs are one
+block in `CONTRIBUTING.md` §4.

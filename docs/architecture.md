@@ -26,19 +26,21 @@ checked in CI. `python3 tools/archcheck/archcheck.py --table` prints it.
 
 ## How a payment flows (v0.1)
 
-1. The agent's SDK signs the payment (Canton v3 message, `lg-core`'s format) and calls `POST /v1/intents`.
-2. `lg-api` authenticates the call and hands the intent to `lg-engine`.
-3. `lg-engine` admits it (A2) in one `lg-store` transaction: checks, budget hold, reservation, pooled intent.
-4. `lg-worker`'s loop asks `lg-engine` to drain (A3): it takes a batch and submits it through the `Rail` trait.
+1. The agent's SDK makes the payment id, signs the payment (Canton v3 message, `lg-core`'s format) and calls `POST /v1/payments`.
+2. `lg-api` reads the call and hands it to `lg-engine` through the `AgentApi` port; it decides nothing itself (D55).
+3. `lg-engine` admits it (A2) in one `lg-store` transaction: checks, budget hold, reservation, intent, decision. A refusal is recorded too, findable by the payment id.
+4. `lg-worker`'s loop asks `lg-engine` to drain (A3): it writes a submission ahead (its offset bound), moves a batch of intents into it, and submits it through the `Rail` trait.
 5. `lg-canton` turns the batch into a Canton command and maps every outcome to *definitely rejected* or *outcome unknown*.
-6. `lg-engine` records the outcome, or leaves it to reconcile (A4).
+6. `lg-engine` records the outcome, or leaves it to reconcile (A4), which takes each submission whose lease ran out.
+
+An organisation's signature (onboarding, registering or revoking an agent) is a submission too: Liquid Gate prepares the transaction, the organisation signs it through `/v1/signing-requests/{id}`, and it executes only if what was signed is what was prepared (D53, D60).
 
 ## Folders outside `crates/`
 
 | Folder | Holds |
 |---|---|
 | `apps/` | The two binaries. |
-| `spec/` | Contracts between components we own: `api.openapi.yaml` (SDK ↔ backend). |
+| `spec/` | Contracts we own: `api.openapi.json` (the SDK and the organisation's tools ↔ the backend), `agent-tools.json` (what the model sees), `reasons.json` (every refusal). See `spec/README.md`. |
 | `sdk/python/` | The agent SDK. |
 | `tests/golden/` | Vectors shared by Rust and Python. |
 | `tests/testkit/` | Shared test tools (dev-dependency only). |
@@ -47,4 +49,4 @@ checked in CI. `python3 tools/archcheck/archcheck.py --table` prints it.
 | `third_party/` | Upstream artifacts, pinned with a VERSION file: Canton's openapi, C8's DAR. |
 | `config/canton/` | Network configs. |
 | `dev/` | The local environment: Postgres, LocalNet. |
-| `tools/` | archcheck, scenarios_check, interop, codegen. |
+| `tools/` | archcheck, scenarios_check, spec_check, interop. |

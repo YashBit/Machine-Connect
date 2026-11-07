@@ -1,9 +1,15 @@
 # lg-engine
 
-**Job:** every use case: onboarding, agent registration and revocation, admission
-(A2), drain (A3), reconcile (A4), confirmations. Decides *what* happens.
+**Job:** every use case: onboarding, agent registration and revocation, admission (A2),
+drain (A3), reconcile (A4), confirmations. Decides *what* happens; `lg-api` and
+`lg-worker` only carry requests in and answers out (P4).
 
-**Must never:** speak HTTP; name a chain or depend on a rail adapter (it sees rails
-only through `lg-rail`); hold a DB transaction open across a network call (rule 2).
+**Must never:** speak HTTP; name a chain or depend on a rail adapter (it sees rails only
+through `lg-rail`); hold a DB transaction open across a network call (rule 2).
 
-**Built in:** milestones 4–7. **Tested at:** L1, L2.
+**Built in:** milestone 5 (the `AgentApi` port), then milestones 6–9 (the use cases).
+**Tested at:** L1, L2.
+
+| Module | Gives you |
+|---|---|
+| `agent_api` | `AgentApi`: what an agent can ask (a fee quote, a payment, a payment's status) and every answer it can get. Admission implements it in milestone 8; until then `lg-api` is tested against a fake |
