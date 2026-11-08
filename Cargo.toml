@@ -25,20 +25,20 @@ lg-testkit = { path = "tests/testkit" }
 # at a version published at least 14 days earlier (CONTRIBUTING.md §5).
 
 # Milestone 1 (lg-core)
-k256 = { version = "0.13", features = ["ecdsa", "sha256", "pkcs8", "std"] }
+k256 = { version = "0.14", features = ["ecdsa", "sha256", "pkcs8", "std"] }
 hex = "0.4"
 thiserror = "2"
 
 # Milestone 3 (lg-canton). Plain HTTP only: TLS arrives with DevNet (milestone 10),
 # with the licences its libraries need in deny.toml.
-reqwest = { version = "0.12", default-features = false }
+reqwest = { version = "0.13", default-features = false }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 # Milestone 4 (lg-store). sqlx 0.8.6: 0.9 needs Rust 1.94 and we pin 1.91.1. No TLS
 # until DevNet, as for reqwest. Type features arrive with the repositories that use
 # them: uuid for row ids (the uuid crate is pinned to 1.28.0 in Cargo.lock).
-sqlx = { version = "0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate", "uuid"] }
+sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate", "uuid"] }
 
 # Milestone 5 (lg-api). axum 0.8.9 (14 Apr 2026) with only what the routes use; its
 # mime is pinned to 0.3.17 in Cargo.lock (0.3.18 is days old). serde moved here from
@@ -49,7 +49,7 @@ serde = { version = "1", features = ["derive"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 # lg/request/v1 hashes the request body. Already locked through k256 and sqlx.
-sha2 = "0.10"
+sha2 = "0.11"
 
 # Tests
 proptest = "1"
