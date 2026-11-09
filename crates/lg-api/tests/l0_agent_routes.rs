@@ -348,6 +348,13 @@ async fn api_11_every_worked_case_in_the_openapi_spec_runs_through_the_real_rout
     let mut ran = 0;
     for (path, methods) in spec["paths"].as_object().unwrap() {
         for (method, operation) in methods.as_object().unwrap() {
+            // The organisation's routes take a key: l0_organisation_routes.rs runs theirs.
+            if operation["security"]
+                .as_array()
+                .is_some_and(|s| !s.is_empty())
+            {
+                continue;
+            }
             for case in operation["x-cases"].as_array().into_iter().flatten() {
                 let name = format!("{} {path}: {}", method.to_uppercase(), case["name"]);
                 let request = &case["request"];

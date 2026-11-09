@@ -5,4 +5,7 @@ the rails and the engine. The only crate that names `lg-canton` (later `lg-arc`)
 
 **Must never:** hold business rules.
 
-**Built in:** from milestone 6, when the apps first need a database and a ledger.
+**Built in:** milestone 6: settings from the environment (`config`, listed in
+`dev/README.md`), the database with its migrations applied, the Canton rail (a fixed
+token or Keycloak), the organisation's engine, the operators' commands. Tracing comes
+later.

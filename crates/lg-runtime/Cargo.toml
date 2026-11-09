@@ -1,10 +1,18 @@
 [package]
 name = "lg-runtime"
-description = "Wiring shared by both apps: config, tracing, DB pool, rails."
+description = "Wiring shared by both apps: config, the database, the rails, the engine."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[dependencies]
+lg-canton.workspace = true
+lg-engine.workspace = true
+lg-rail.workspace = true
+lg-store.workspace = true
+hex.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

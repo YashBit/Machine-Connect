@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE signing_requests SET signature = $3\n         WHERE organisation_id = $1 AND id = $2 AND signature IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "457fdc5a6524d9f43cb3474e05c58428727da646534618fd1d28510ec7e2e1ab"
+}

@@ -3,7 +3,7 @@
   "info": {
     "title": "Liquid Gate API",
     "version": "0.1.0",
-    "description": "The contract between Liquid Gate and its callers (milestone 5). The one home for routes, bodies and status codes. Two kinds of caller: the agent's SDK (fees, payments, status), whose payments and requests are signed with the agent's key; and the organisation's software (sign-up, ledger account, agents, revocation), which sends its API key. Routes with x-cases are built: tools/spec_check.py checks every case against the schemas and lg-api's test api_11 sends each through the real routes. Routes with x-milestone are planned: their shape is fixed here and the named milestone builds them. Reason codes come from spec/reasons.json; the model never sees this API, only spec/agent-tools.json."
+    "description": "The contract between Liquid Gate and its callers (milestones 5 and 6). The one home for routes, bodies and status codes. Two kinds of caller: the agent's SDK (fees, payments, status), whose payments and requests are signed with the agent's key; and the organisation, through its software (with its API key) or a person on the website (with a token from Liquid Gate's identity provider, D66). Routes with x-cases are built: tools/spec_check.py checks every case against the schemas and lg-api's test api_11 sends each through the real routes. Routes with x-milestone are planned: their shape is fixed here, their x-examples are checked against the schemas, and the named milestone (or the website) builds them; the examples then become x-cases. Organisation routes name the roles that may call them (x-roles). Reason codes come from spec/reasons.json; the model never sees this API, only spec/agent-tools.json."
   },
   "paths": {
     "/healthz": {
@@ -550,9 +550,19 @@
     },
     "/v1/organisations": {
       "post": {
-        "summary": "Sign-up. Creates the organisation and its first API key, shown once and stored only as an HMAC. v0.1 is a testbed, so sign-up needs an invite from Liquid Gate.",
-        "x-milestone": 6,
+        "summary": "Sign-up, for the website. Creates the organisation, its first owner (the email) and its first API key, shown once and stored only as an HMAC; needs an invite. In v0.1, Liquid Gate's admin command does this instead (D74).",
+        "x-milestone": "website",
         "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUpRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "The organisation and its first API key.",
@@ -560,6 +570,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SignUp"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "unauthenticated: the invite is wrong, expired or used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -574,8 +594,8 @@
               }
             }
           },
-          "403": {
-            "description": "unauthenticated: the invite is wrong or used.",
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -605,27 +625,69 @@
             }
           }
         },
+        "x-examples": [
+          {
+            "name": "an invite opens an organisation",
+            "request": {
+              "body": {
+                "name": "Acme Research",
+                "email": "ops@acme.example",
+                "invite": "inv_8d3f2a9c"
+              }
+            },
+            "response": {
+              "status": 201,
+              "body": {
+                "organisation_id": "0190b1a2-0000-7000-8000-00000000000a",
+                "api_key_id": "0190b1a2-0000-7000-8000-0000000000b1",
+                "api_key": "lg_live_Q7k2Q7k2Q7k2Q7k2Q7k2Q7k2Q7k2Q7k2Q7k2Q7k2Q7k2"
+              }
+            }
+          },
+          {
+            "name": "a used invite",
+            "request": {
+              "body": {
+                "name": "Acme Research",
+                "email": "ops@acme.example",
+                "invite": "inv_8d3f2a9c"
+              }
+            },
+            "response": {
+              "status": 403,
+              "body": {
+                "error": "unauthenticated",
+                "detail": "This invite is wrong, expired or already used."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/rail-accounts": {
+      "post": {
+        "summary": "Opens the organisation's account on a rail. On Canton: Liquid Gate asks the ledger for an external party's topology for the organisation's own Ed25519 key, and answers with the signing request for it. The party id ends with that key's fingerprint, so only that key ever controls it. Once signed, the party is allocated; an outcome still unknown is finished on the next read (D76). An account still being opened is a conflict; one whose request expired or failed is replaced. Deposits: milestone 7.",
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SignUpRequest"
+                "$ref": "#/components/schemas/RailAccountRequest"
               }
             }
           }
-        }
-      }
-    },
-    "/v1/rail-accounts": {
-      "post": {
-        "summary": "Opens the organisation's account on a rail. On Canton: Liquid Gate prepares an external party for the organisation's own Ed25519 key and answers with a signing request; the party id ends with that key's fingerprint, so only that key ever controls it.",
-        "x-milestone": 6,
-        "security": [
-          {
-            "organisation_api_key": []
-          }
-        ],
+        },
         "responses": {
           "201": {
             "description": "The account, pending, with the signing request to sign.",
@@ -647,6 +709,16 @@
               }
             }
           },
+          "403": {
+            "description": "forbidden: a member asked for something only an owner may do.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "400": {
             "description": "invalid_request.",
             "content": {
@@ -658,7 +730,7 @@
             }
           },
           "401": {
-            "description": "unauthenticated: no API key, or a revoked one.",
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -688,25 +760,217 @@
             }
           }
         },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RailAccountRequest"
+        "x-cases": [
+          {
+            "name": "open a Canton account",
+            "request": {
+              "body": {
+                "rail": "canton",
+                "public_key_hex": "3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 201,
+              "body": {
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                "rail": "canton",
+                "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "status": "pending",
+                "accepts_deposits": false,
+                "signing_request": {
+                  "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1",
+                  "purpose": "open_account",
+                  "status": "awaiting_signature",
+                  "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                  "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                  "algorithm": "ed25519",
+                  "expires_at": "2026-11-09T12:10:00Z",
+                  "summary": "Create the party acme-research, controlled only by your key, hosted on C8's participant.",
+                  "hash_hex": "12209c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c",
+                  "topology_transactions_b64": [
+                    "CosBCAEQARp/",
+                    "CnUIAhABGm0K"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "name": "one live account per rail",
+            "request": {
+              "body": {
+                "rail": "canton",
+                "public_key_hex": "3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 409,
+              "body": {
+                "error": "conflict",
+                "detail": "This organisation already has a live account on canton."
+              }
+            }
+          },
+          {
+            "name": "a member can't open an account",
+            "request": {
+              "body": {
+                "rail": "canton",
+                "public_key_hex": "3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 403,
+              "body": {
+                "error": "forbidden",
+                "detail": "Only an owner may open an account."
               }
             }
           }
-        }
+        ]
+      },
+      "get": {
+        "summary": "The organisation's rail accounts.",
+        "x-milestone": "website",
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "responses": {
+          "200": {
+            "description": "The accounts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RailAccountList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "one account, waiting for the deposits signature",
+            "request": {
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "rail_accounts": [
+                  {
+                    "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                    "rail": "canton",
+                    "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                    "status": "active",
+                    "accepts_deposits": false,
+                    "signing_request": {
+                      "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d2",
+                      "purpose": "accept_deposits",
+                      "status": "awaiting_signature",
+                      "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                      "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                      "algorithm": "ed25519",
+                      "expires_at": "2026-11-09T12:10:00Z",
+                      "summary": "Let Canton Coin arrive in your account without a signature for each deposit (transfer preapproval, provider C8).",
+                      "hash_hex": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                      "prepared_transaction_b64": "CpYBCgMyLjESAzEuMBpE",
+                      "hashing_scheme_version": "HASHING_SCHEME_VERSION_V2"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     },
     "/v1/rail-accounts/{rail_account_id}": {
       "get": {
-        "summary": "The account's status: pending until the ledger confirms it.",
-        "x-milestone": 6,
+        "summary": "One account: pending until the ledger confirms the party, then active. Reading it finishes an opening whose outcome was unknown (D76).",
         "security": [
           {
             "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "parameters": [
+          {
+            "name": "rail_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The account."
           }
         ],
         "responses": {
@@ -721,7 +985,7 @@
             }
           },
           "404": {
-            "description": "not_found: no such account.",
+            "description": "not_found: no such account in this organisation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -741,7 +1005,7 @@
             }
           },
           "401": {
-            "description": "unauthenticated: no API key, or a revoked one.",
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -771,14 +1035,81 @@
             }
           }
         },
-        "parameters": [
+        "x-cases": [
           {
-            "name": "rail_account_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
+            "name": "pending, waiting for its signature",
+            "request": {
+              "path_params": {
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                "rail": "canton",
+                "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "status": "pending",
+                "accepts_deposits": false,
+                "signing_request": {
+                  "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1",
+                  "purpose": "open_account",
+                  "status": "awaiting_signature",
+                  "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                  "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                  "algorithm": "ed25519",
+                  "expires_at": "2026-11-09T12:10:00Z",
+                  "summary": "Create the party acme-research, controlled only by your key, hosted on C8's participant.",
+                  "hash_hex": "12209c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c",
+                  "topology_transactions_b64": [
+                    "CosBCAEQARp/",
+                    "CnUIAhABGm0K"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "name": "active",
+            "request": {
+              "path_params": {
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                "rail": "canton",
+                "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "status": "active",
+                "accepts_deposits": false
+              }
+            }
+          },
+          {
+            "name": "another organisation's account",
+            "request": {
+              "path_params": {
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000f9"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 404,
+              "body": {
+                "error": "not_found",
+                "detail": "No such account."
+              }
             }
           }
         ]
@@ -791,8 +1122,24 @@
         "security": [
           {
             "organisation_api_key": []
+          },
+          {
+            "person_token": []
           }
         ],
+        "x-roles": [
+          "owner"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRegistration"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "The agent, pending, with the signing request to sign.",
@@ -814,6 +1161,16 @@
               }
             }
           },
+          "403": {
+            "description": "forbidden: a member asked for something only an owner may do.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "400": {
             "description": "invalid_request.",
             "content": {
@@ -825,7 +1182,7 @@
             }
           },
           "401": {
-            "description": "unauthenticated: no API key, or a revoked one.",
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -855,25 +1212,198 @@
             }
           }
         },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentRegistration"
+        "x-examples": [
+          {
+            "name": "register research-llm",
+            "request": {
+              "body": {
+                "name": "research-llm",
+                "rail": "canton",
+                "agent_public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a034200",
+                "budgets": [
+                  {
+                    "instrument": "CC",
+                    "per_payment": "50",
+                    "daily": "500",
+                    "max_fee": "1"
+                  }
+                ],
+                "receivers": [
+                  {
+                    "label": "vendor_a",
+                    "rail": "canton",
+                    "address": "vendor-a::1220bb"
+                  }
+                ],
+                "max_expiry_seconds": 300
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 201,
+              "body": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e1",
+                "name": "research-llm",
+                "rail": "canton",
+                "status": "pending",
+                "registration_id": "reg-1",
+                "signing_request": {
+                  "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d3",
+                  "purpose": "register_agent",
+                  "status": "awaiting_signature",
+                  "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                  "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                  "algorithm": "ed25519",
+                  "expires_at": "2026-11-09T12:10:00Z",
+                  "summary": "Let the agent research-llm pay from your account, with its own key, through C8.",
+                  "hash_hex": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                  "prepared_transaction_b64": "CpYBCgMyLjESAzEuMBpE",
+                  "hashing_scheme_version": "HASHING_SCHEME_VERSION_V2",
+                  "agent_id": "0190b1a2-0000-7000-8000-0000000000e1"
+                }
+              }
+            }
+          },
+          {
+            "name": "a member can't register an agent",
+            "request": {
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 403,
+              "body": {
+                "error": "forbidden",
+                "detail": "Only an owner may register an agent."
               }
             }
           }
-        }
-      }
-    },
-    "/v1/agents/{agent_id}": {
+        ]
+      },
       "get": {
-        "summary": "The agent's status: pending until its delegation is on the ledger, then active, or revoked.",
+        "summary": "The organisation's agents.",
         "x-milestone": 7,
         "security": [
           {
             "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "responses": {
+          "200": {
+            "description": "The agents.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "one active agent",
+            "request": {
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "agents": [
+                  {
+                    "agent_id": "0190b1a2-0000-7000-8000-0000000000e1",
+                    "name": "research-llm",
+                    "rail": "canton",
+                    "status": "active",
+                    "registration_id": "reg-1"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}": {
+      "get": {
+        "summary": "One agent: pending until its delegation is on the ledger, then active, or revoked.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The agent."
           }
         ],
         "responses": {
@@ -888,7 +1418,7 @@
             }
           },
           "404": {
-            "description": "not_found: no such agent.",
+            "description": "not_found: no such agent in this organisation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -908,7 +1438,7 @@
             }
           },
           "401": {
-            "description": "unauthenticated: no API key, or a revoked one.",
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -938,14 +1468,40 @@
             }
           }
         },
-        "parameters": [
+        "x-examples": [
           {
-            "name": "agent_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
+            "name": "pending its delegation",
+            "request": {
+              "path_params": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e1"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e1",
+                "name": "research-llm",
+                "rail": "canton",
+                "status": "pending",
+                "registration_id": "reg-1",
+                "signing_request": {
+                  "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d3",
+                  "purpose": "register_agent",
+                  "status": "awaiting_signature",
+                  "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                  "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                  "algorithm": "ed25519",
+                  "expires_at": "2026-11-09T12:10:00Z",
+                  "summary": "Let the agent research-llm pay from your account, with its own key, through C8.",
+                  "hash_hex": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                  "prepared_transaction_b64": "CpYBCgMyLjESAzEuMBpE",
+                  "hashing_scheme_version": "HASHING_SCHEME_VERSION_V2",
+                  "agent_id": "0190b1a2-0000-7000-8000-0000000000e1"
+                }
+              }
             }
           }
         ]
@@ -953,11 +1509,30 @@
     },
     "/v1/agents/{agent_id}/revoke": {
       "post": {
-        "summary": "Revokes an agent. Liquid Gate refuses its payments from this moment. The answer carries the signing request for the ledger's revoke (only the organisation can sign it), which removes the authority on the ledger itself.",
+        "summary": "Revokes an agent. Liquid Gate refuses its payments from this moment. Open to members: stopping is easy, starting is not (D67). The answer carries the signing request for the ledger's revoke, which an owner signs to remove the authority on the ledger itself.",
         "x-milestone": 7,
         "security": [
           {
             "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The agent."
           }
         ],
         "responses": {
@@ -972,7 +1547,7 @@
             }
           },
           "404": {
-            "description": "not_found: no such agent.",
+            "description": "not_found: no such agent in this organisation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -992,7 +1567,7 @@
             }
           },
           "401": {
-            "description": "unauthenticated: no API key, or a revoked one.",
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1022,14 +1597,41 @@
             }
           }
         },
-        "parameters": [
+        "x-examples": [
           {
-            "name": "agent_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
+            "name": "a member stops an agent",
+            "request": {
+              "path_params": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e1"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e1",
+                "name": "research-llm",
+                "rail": "canton",
+                "status": "revoked",
+                "registration_id": "reg-1",
+                "signing_request": {
+                  "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d4",
+                  "purpose": "revoke_agent",
+                  "status": "awaiting_signature",
+                  "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                  "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                  "algorithm": "ed25519",
+                  "expires_at": "2026-11-09T12:10:00Z",
+                  "summary": "Remove the agent research-llm's authority on the ledger.",
+                  "hash_hex": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                  "prepared_transaction_b64": "CpYBCgMyLjESAzEuMBpE",
+                  "hashing_scheme_version": "HASHING_SCHEME_VERSION_V2",
+                  "agent_id": "0190b1a2-0000-7000-8000-0000000000e1"
+                }
+              }
             }
           }
         ]
@@ -1037,11 +1639,29 @@
     },
     "/v1/signing-requests/{signing_request_id}": {
       "get": {
-        "summary": "A signing request's status.",
-        "x-milestone": 6,
+        "summary": "One signing request, with everything it asks to sign. Reading it finishes an opening whose outcome was unknown (D76).",
         "security": [
           {
             "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "parameters": [
+          {
+            "name": "signing_request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The request."
           }
         ],
         "responses": {
@@ -1056,7 +1676,7 @@
             }
           },
           "404": {
-            "description": "not_found: no such request.",
+            "description": "not_found: no such request in this organisation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1076,7 +1696,7 @@
             }
           },
           "401": {
-            "description": "unauthenticated: no API key, or a revoked one.",
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1106,6 +1726,81 @@
             }
           }
         },
+        "x-cases": [
+          {
+            "name": "confirmed",
+            "request": {
+              "path_params": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1",
+                "purpose": "open_account",
+                "status": "confirmed",
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "algorithm": "ed25519",
+                "expires_at": "2026-11-09T12:10:00Z",
+                "summary": "Create the party acme-research, controlled only by your key, hosted on C8's participant.",
+                "hash_hex": "12209c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c",
+                "topology_transactions_b64": [
+                  "CosBCAEQARp/",
+                  "CnUIAhABGm0K"
+                ]
+              }
+            }
+          },
+          {
+            "name": "failed on the ledger",
+            "request": {
+              "path_params": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d3"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d3",
+                "purpose": "register_agent",
+                "status": "failed",
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "algorithm": "ed25519",
+                "expires_at": "2026-11-09T12:10:00Z",
+                "summary": "Let the agent research-llm pay from your account, with its own key, through C8.",
+                "hash_hex": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                "prepared_transaction_b64": "CpYBCgMyLjESAzEuMBpE",
+                "hashing_scheme_version": "HASHING_SCHEME_VERSION_V2",
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e1",
+                "failure": "The ledger refused the delegation: the agent's key is already registered. Nothing happened."
+              }
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Delivers the organisation's signature for one signing request. One route for every purpose (D53). Liquid Gate checks the signature with the account's key over the hash it stored, then submits only the transaction it stored, written ahead (D60, D69). A ledger refusal marks the request failed; nothing happened, and a new request can be asked for.",
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
         "parameters": [
           {
             "name": "signing_request_id",
@@ -1113,19 +1808,21 @@
             "required": true,
             "schema": {
               "type": "string",
-              "minLength": 1
-            }
-          }
-        ]
-      },
-      "post": {
-        "summary": "Delivers the organisation's signature for one signing request: opening an account, registering an agent, or revoking one. One route for all three. Liquid Gate checks the signature against the prepared transaction it stored, byte for byte, then submits it.",
-        "x-milestone": 6,
-        "security": [
-          {
-            "organisation_api_key": []
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The request."
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Signature"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "description": "Accepted: submitted to the ledger. Poll for confirmed.",
@@ -1137,8 +1834,8 @@
               }
             }
           },
-          "409": {
-            "description": "conflict: this request was already signed, or has expired.",
+          "404": {
+            "description": "not_found: no such request in this organisation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1147,8 +1844,18 @@
               }
             }
           },
-          "404": {
-            "description": "not_found: no such request.",
+          "409": {
+            "description": "conflict: this request was already signed, has expired, or is finished.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: a member asked for something only an owner may do.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1168,7 +1875,7 @@
             }
           },
           "401": {
-            "description": "unauthenticated: no API key, or a revoked one.",
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1198,24 +1905,1200 @@
             }
           }
         },
+        "x-cases": [
+          {
+            "name": "signed",
+            "request": {
+              "path_params": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1"
+              },
+              "body": {
+                "signature_hex": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 202,
+              "body": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1",
+                "purpose": "open_account",
+                "status": "submitted",
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "algorithm": "ed25519",
+                "expires_at": "2026-11-09T12:10:00Z",
+                "summary": "Create the party acme-research, controlled only by your key, hosted on C8's participant.",
+                "hash_hex": "12209c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c",
+                "topology_transactions_b64": [
+                  "CosBCAEQARp/",
+                  "CnUIAhABGm0K"
+                ]
+              }
+            }
+          },
+          {
+            "name": "a signature that doesn't verify",
+            "request": {
+              "path_params": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1"
+              },
+              "body": {
+                "signature_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 400,
+              "body": {
+                "error": "invalid_request",
+                "detail": "The signature doesn't verify against this request's hash and the account's key. Nothing was sent."
+              }
+            }
+          },
+          {
+            "name": "signed twice",
+            "request": {
+              "path_params": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1"
+              },
+              "body": {
+                "signature_hex": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 409,
+              "body": {
+                "error": "conflict",
+                "detail": "This request was already signed."
+              }
+            }
+          },
+          {
+            "name": "a member can't sign",
+            "request": {
+              "path_params": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d1"
+              },
+              "body": {
+                "signature_hex": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 403,
+              "body": {
+                "error": "forbidden",
+                "detail": "Only an owner may sign."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "summary": "Who is calling, and as what: the organisation, the kind of caller and its role.",
+        "x-milestone": "website",
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "the organisation's software",
+            "request": {
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "organisation_id": "0190b1a2-0000-7000-8000-00000000000a",
+                "organisation_name": "Acme Research",
+                "caller": "api_key",
+                "role": "owner",
+                "api_key_id": "0190b1a2-0000-7000-8000-0000000000b1"
+              }
+            }
+          },
+          {
+            "name": "a member on the website",
+            "request": {
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "organisation_id": "0190b1a2-0000-7000-8000-00000000000a",
+                "organisation_name": "Acme Research",
+                "caller": "person",
+                "role": "member",
+                "email": "analyst@acme.example"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/api-keys": {
+      "get": {
+        "summary": "The organisation's API keys, as stored: never the keys themselves.",
+        "x-milestone": "website",
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "responses": {
+          "200": {
+            "description": "The keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "one live key",
+            "request": {
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "api_keys": [
+                  {
+                    "api_key_id": "0190b1a2-0000-7000-8000-0000000000b1",
+                    "mode": "live",
+                    "label": "sign-up",
+                    "created_at": "2026-11-09T09:00:00Z"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Makes another API key, shown once. For rotating keys: make the new one, move the software, revoke the old.",
+        "x-milestone": "website",
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Signature"
+                "$ref": "#/components/schemas/NewApiKeyRequest"
               }
             }
           }
         },
+        "responses": {
+          "201": {
+            "description": "The new key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewApiKey"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: a member asked for something only an owner may do.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "a second key",
+            "request": {
+              "body": {
+                "mode": "live",
+                "label": "ci"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 201,
+              "body": {
+                "api_key_id": "0190b1a2-0000-7000-8000-0000000000b2",
+                "mode": "live",
+                "label": "ci",
+                "api_key": "lg_live_Zr8pZr8pZr8pZr8pZr8pZr8pZr8pZr8pZr8pZr8pZr8p"
+              }
+            }
+          },
+          {
+            "name": "a member can't make API keys",
+            "request": {
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 403,
+              "body": {
+                "error": "forbidden",
+                "detail": "Only an owner may make API keys."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/api-keys/{api_key_id}/revoke": {
+      "post": {
+        "summary": "Revokes an API key at once. Open to members: stopping is easy, starting is not (D67).",
+        "x-milestone": "website",
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
         "parameters": [
           {
-            "name": "signing_request_id",
+            "name": "api_key_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The key to revoke."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key, revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKey"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such API key in this organisation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "a member revokes a leaked key",
+            "request": {
+              "path_params": {
+                "api_key_id": "0190b1a2-0000-7000-8000-0000000000b1"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "api_key_id": "0190b1a2-0000-7000-8000-0000000000b1",
+                "mode": "live",
+                "label": "sign-up",
+                "created_at": "2026-11-09T09:00:00Z",
+                "revoked_at": "2026-11-09T10:00:00Z"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/rail-accounts/{rail_account_id}/accept-deposits": {
+      "post": {
+        "summary": "Asks for the signing request that lets deposits arrive without a signature each (the transfer preapproval, provider C8's validator), once the account is active; or again, when one expired or failed.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "rail_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The account."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The signing request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningRequest"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such account in this organisation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: the account isn't active, one is already waiting, or deposits are already accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: a member asked for something only an owner may do.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "after the first one expired",
+            "request": {
+              "path_params": {
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 201,
+              "body": {
+                "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d2",
+                "purpose": "accept_deposits",
+                "status": "awaiting_signature",
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "algorithm": "ed25519",
+                "expires_at": "2026-11-09T12:10:00Z",
+                "summary": "Let Canton Coin arrive in your account without a signature for each deposit (transfer preapproval, provider C8).",
+                "hash_hex": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                "prepared_transaction_b64": "CpYBCgMyLjESAzEuMBpE",
+                "hashing_scheme_version": "HASHING_SCHEME_VERSION_V2"
+              }
+            }
+          },
+          {
+            "name": "one is already waiting",
+            "request": {
+              "path_params": {
+                "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 409,
+              "body": {
+                "error": "conflict",
+                "detail": "A signing request for deposits is already waiting."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/signing-requests": {
+      "get": {
+        "summary": "The organisation's signing requests, newest first: what the website shows as waiting, and what the organisation's tool picks up to sign.",
+        "x-milestone": "website",
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "awaiting_signature",
+                "submitted",
+                "confirmed",
+                "failed",
+                "expired"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningRequestList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "waiting for a signature",
+            "request": {
+              "query": {
+                "status": "awaiting_signature"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "signing_requests": [
+                  {
+                    "signing_request_id": "0190b1a2-0000-7000-8000-0000000000d2",
+                    "purpose": "accept_deposits",
+                    "status": "awaiting_signature",
+                    "rail_account_id": "0190b1a2-0000-7000-8000-0000000000c1",
+                    "party_id": "acme-research::12207a3c5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                    "algorithm": "ed25519",
+                    "expires_at": "2026-11-09T12:10:00Z",
+                    "summary": "Let Canton Coin arrive in your account without a signature for each deposit (transfer preapproval, provider C8).",
+                    "hash_hex": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                    "prepared_transaction_b64": "CpYBCgMyLjESAzEuMBpE",
+                    "hashing_scheme_version": "HASHING_SCHEME_VERSION_V2"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/budgets": {
+      "get": {
+        "summary": "The agent's budgets, each with its rolling day: used in the last 24 hours and left now.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The agent."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The budgets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetUseList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such agent in this organisation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "the key scenario after two payments",
+            "request": {
+              "path_params": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e1"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "budgets": [
+                  {
+                    "instrument": "CC",
+                    "per_payment": "50",
+                    "daily": "500",
+                    "max_fee": "1",
+                    "used_last_24h": "62.5",
+                    "left_now": "437.5"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/receivers": {
+      "get": {
+        "summary": "The organisation's approved receivers: the allowlist the agents pay from.",
+        "x-milestone": 7,
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "responses": {
+          "200": {
+            "description": "The receivers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiverList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "three vendors",
+            "request": {
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "receivers": [
+                  {
+                    "label": "vendor_a",
+                    "rail": "canton",
+                    "address": "vendor-a::1220bb"
+                  },
+                  {
+                    "label": "vendor_b",
+                    "rail": "canton",
+                    "address": "vendor-b::1220cc"
+                  },
+                  {
+                    "label": "vendor_c",
+                    "rail": "canton",
+                    "address": "vendor-c::1220dd"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/payments": {
+      "get": {
+        "summary": "The agent's payments, newest first, each with its decision: what it paid, and what was refused and why.",
+        "x-milestone": 8,
+        "security": [
+          {
+            "organisation_api_key": []
+          },
+          {
+            "person_token": []
+          }
+        ],
+        "x-roles": [
+          "owner",
+          "member"
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "description": "The agent."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
               "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of payments.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such agent in this organisation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: no API key or person token, or a revoked or expired one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-examples": [
+          {
+            "name": "one settled, one refused",
+            "request": {
+              "path_params": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e1"
+              },
+              "query": {
+                "limit": "2"
+              },
+              "caller": {
+                "kind": "person",
+                "role": "member"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "payments": [
+                  {
+                    "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1c",
+                    "status": "refused",
+                    "reason": "receiver_not_allowed",
+                    "receiver": "vendor_d",
+                    "amount": "10",
+                    "memo": "invoice 43",
+                    "created_at": "2026-11-09T11:02:00Z"
+                  },
+                  {
+                    "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                    "status": "settled",
+                    "receiver": "vendor_a",
+                    "amount": "12.5",
+                    "memo": "invoice 42",
+                    "created_at": "2026-11-09T11:00:00Z"
+                  }
+                ],
+                "next_cursor": "c_2"
+              }
             }
           }
         ]
@@ -1442,6 +3325,7 @@
             "enum": [
               "invalid_request",
               "unauthenticated",
+              "forbidden",
               "not_found",
               "conflict",
               "unavailable",
@@ -1483,16 +3367,23 @@
         "additionalProperties": false,
         "required": [
           "organisation_id",
+          "api_key_id",
           "api_key"
         ],
+        "description": "The new organisation. The email in the request becomes its first owner.",
         "properties": {
           "organisation_id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "api_key_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "api_key": {
             "type": "string",
             "pattern": "^lg_(live|test)_[A-Za-z0-9]{43,}$",
-            "description": "Shown once. At least 256 bits."
+            "description": "Shown once, never again: only an HMAC of it is kept. At least 256 bits."
           }
         }
       },
@@ -1523,11 +3414,13 @@
         "required": [
           "rail_account_id",
           "rail",
-          "status"
+          "status",
+          "accepts_deposits"
         ],
         "properties": {
           "rail_account_id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "rail": {
             "type": "string",
@@ -1536,7 +3429,9 @@
             ]
           },
           "party_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "description": "Ends with the organisation key's fingerprint."
           },
           "status": {
             "type": "string",
@@ -1546,8 +3441,13 @@
               "failed"
             ]
           },
+          "accepts_deposits": {
+            "type": "boolean",
+            "description": "True once the deposit preapproval is on the ledger (milestone 7; until then, false)."
+          },
           "signing_request": {
-            "$ref": "#/components/schemas/SigningRequest"
+            "$ref": "#/components/schemas/SigningRequest",
+            "description": "The one waiting for a signature, if any."
           }
         }
       },
@@ -1557,35 +3457,28 @@
         "required": [
           "signing_request_id",
           "purpose",
-          "status"
+          "status",
+          "rail_account_id",
+          "party_id",
+          "summary",
+          "algorithm",
+          "hash_hex",
+          "expires_at"
         ],
-        "description": "Something only the organisation can sign. Liquid Gate prepares it on the ledger and keeps the prepared transaction; the organisation signs its hash with its own key.",
+        "description": "Something only the organisation can sign. It carries everything signed, not just a hash (D68): the topology transactions when opening an account, otherwise the prepared transaction and its hashing scheme version. The organisation's tool recomputes the hash from that content, checks the content does what the purpose says and acts for party_id, whose id ends with the signing key's fingerprint, and only then signs. It never signs a bare hash.",
         "properties": {
           "signing_request_id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "purpose": {
             "type": "string",
             "enum": [
               "open_account",
+              "accept_deposits",
               "register_agent",
               "revoke_agent"
             ]
-          },
-          "hash_hex": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{2,128}$",
-            "description": "What to sign: the prepared transaction's hash."
-          },
-          "algorithm": {
-            "type": "string",
-            "enum": [
-              "ed25519"
-            ]
-          },
-          "expires_at": {
-            "type": "string",
-            "description": "RFC 3339. Unsigned after this, it is dropped."
           },
           "status": {
             "type": "string",
@@ -1593,8 +3486,68 @@
               "awaiting_signature",
               "submitted",
               "confirmed",
-              "failed"
+              "failed",
+              "expired"
             ]
+          },
+          "rail_account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "party_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The party this acts as."
+          },
+          "agent_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "For register_agent and revoke_agent."
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "What signing does, in a sentence, for the person deciding."
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "ed25519"
+            ]
+          },
+          "hash_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64,128}$",
+            "description": "What the ledger asks to be signed: the topology's multi-hash, or the prepared transaction's hash."
+          },
+          "topology_transactions_b64": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+            },
+            "description": "open_account only."
+          },
+          "prepared_transaction_b64": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+            "description": "Every purpose but open_account."
+          },
+          "hashing_scheme_version": {
+            "type": "string",
+            "pattern": "^HASHING_SCHEME_VERSION_V[0-9]+$",
+            "description": "With prepared_transaction_b64."
+          },
+          "expires_at": {
+            "type": "string",
+            "minLength": 20,
+            "description": "Unsigned by then, the request expires; ask for a new one."
+          },
+          "failure": {
+            "type": "string",
+            "minLength": 1,
+            "description": "When failed: what the ledger said. Nothing happened."
           }
         }
       },
@@ -1602,19 +3555,14 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "signature_hex",
-          "signed_by"
+          "signature_hex"
         ],
+        "description": "Only the signature. Liquid Gate checks it with the account's key over the hash it stored, and submits only the transaction it stored (D69): a caller can't send a transaction at all.",
         "properties": {
           "signature_hex": {
             "type": "string",
             "pattern": "^[0-9a-f]{128}$",
             "description": "Ed25519 over the hash: 64 bytes, hex."
-          },
-          "signed_by": {
-            "type": "string",
-            "minLength": 1,
-            "description": "The key's fingerprint, as in the party id."
           }
         }
       },
@@ -1725,11 +3673,25 @@
         "additionalProperties": false,
         "required": [
           "agent_id",
+          "name",
+          "rail",
           "status"
         ],
         "properties": {
           "agent_id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "rail": {
+            "type": "string",
+            "enum": [
+              "canton"
+            ]
           },
           "status": {
             "type": "string",
@@ -1740,10 +3702,365 @@
             ]
           },
           "registration_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "signing_request": {
-            "$ref": "#/components/schemas/SigningRequest"
+            "$ref": "#/components/schemas/SigningRequest",
+            "description": "The one waiting for a signature, if any."
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "organisation_id",
+          "organisation_name",
+          "caller",
+          "role"
+        ],
+        "description": "Who is calling, and as what.",
+        "properties": {
+          "organisation_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "organisation_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "caller": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "person"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "member"
+            ]
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320,
+            "description": "A person's."
+          },
+          "api_key_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "An API key's."
+          }
+        }
+      },
+      "NewApiKeyRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "label"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "test"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "ApiKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "api_key_id",
+          "mode",
+          "label",
+          "created_at"
+        ],
+        "description": "An API key as stored: never the key itself.",
+        "properties": {
+          "api_key_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "test"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "created_at": {
+            "type": "string",
+            "minLength": 20,
+            "description": "RFC 3339, UTC."
+          },
+          "revoked_at": {
+            "type": "string",
+            "minLength": 20,
+            "description": "RFC 3339, UTC."
+          }
+        }
+      },
+      "NewApiKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "api_key_id",
+          "mode",
+          "label",
+          "api_key"
+        ],
+        "properties": {
+          "api_key_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "test"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "api_key": {
+            "type": "string",
+            "pattern": "^lg_(live|test)_[A-Za-z0-9]{43,}$",
+            "description": "Shown once, never again: only an HMAC of it is kept. At least 256 bits."
+          }
+        }
+      },
+      "ApiKeyList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "api_keys"
+        ],
+        "properties": {
+          "api_keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiKey"
+            }
+          }
+        }
+      },
+      "SigningRequestList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "signing_requests"
+        ],
+        "properties": {
+          "signing_requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SigningRequest"
+            }
+          }
+        }
+      },
+      "RailAccountList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rail_accounts"
+        ],
+        "properties": {
+          "rail_accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RailAccount"
+            }
+          }
+        }
+      },
+      "AgentList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "agents"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Agent"
+            }
+          }
+        }
+      },
+      "BudgetUse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instrument",
+          "per_payment",
+          "daily",
+          "max_fee",
+          "used_last_24h",
+          "left_now"
+        ],
+        "description": "One instrument's limits and the rolling day: holds open or posted in the last 24 hours (D37).",
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1
+          },
+          "per_payment": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "daily": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "max_fee": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "used_last_24h": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "left_now": {
+            "$ref": "#/components/schemas/Decimal"
+          }
+        }
+      },
+      "BudgetUseList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "budgets"
+        ],
+        "properties": {
+          "budgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BudgetUse"
+            }
+          }
+        }
+      },
+      "ReceiverList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "receivers"
+        ],
+        "properties": {
+          "receivers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Receiver"
+            }
+          }
+        }
+      },
+      "PaymentRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "payment_id",
+          "status",
+          "receiver",
+          "amount",
+          "memo",
+          "created_at"
+        ],
+        "description": "One payment as the organisation sees it, with its decision.",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "pattern": "^pay_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "settled",
+              "refused",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "receiver_not_allowed",
+              "rail_not_funded",
+              "agent_not_active",
+              "agent_revoked",
+              "no_budget",
+              "over_payment_limit",
+              "over_daily_limit",
+              "over_max_fee",
+              "possible_duplicate",
+              "insufficient_funds",
+              "fee_changed",
+              "wrong_nonce",
+              "expired",
+              "earlier_payment_failed",
+              "rejected_by_ledger",
+              "too_many_attempts",
+              "not_received",
+              "invalid_request"
+            ]
+          },
+          "receiver": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,64}$",
+            "description": "The receiver's label."
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "memo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "created_at": {
+            "type": "string",
+            "minLength": 20,
+            "description": "RFC 3339, UTC."
+          }
+        }
+      },
+      "PaymentList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "payments"
+        ],
+        "properties": {
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentRecord"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
@@ -1752,13 +4069,22 @@
       "organisation_api_key": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The organisation's API key (lg_live_… or lg_test_…). Organisation routes only: an agent's host never holds one; the agent signs with its own key instead."
+        "description": "The organisation's API key (lg_live_… or lg_test_…), for its software. It acts as an owner (D67). Never on an agent's host: the agent signs with its own key instead."
+      },
+      "person_token": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "A person's token from Liquid Gate's identity provider (OpenID Connect), for the website. Liquid Gate checks its issuer, audience, expiry and signature, and maps its email to a membership, which gives the role (D66). Told apart from an API key by its form: a JWT, not lg_live_/lg_test_. Arrives with the website, after milestone 9 (D1); named now so the routes don't change."
       }
     }
   },
   "x-open": [
-    "Deposits: create a transfer preapproval when the account opens, with the same one signature, so CC can arrive without the organisation signing each deposit? Check with C8 whether it expires and who renews it.",
-    "The organisation's signing tool for v0.1: a command in the SDK package (`liquidgate org ...`) that keeps the organisation's key in a file or its own key service. Its shape is milestone 6's.",
-    "Changing a budget or the receivers after registration: milestone 7."
+    "Deposits (D71): the preapproval follows wallet-backend (TransferPreapprovalProposal, provider C8's validator, which accepts it). Ask C8: does the TransferPreapproval expire, and does C8's validator renew it? cETH deposits need C8's auto-accept contract instead (wallet-backend migration 0017): in v0.1 or not?",
+    "The organisation's tool is milestone 10's (`liquidgate org init | pending | sign <id>`): it keeps the key in a file or the organisation's key service, recomputes each request's hash from its content and checks the content before signing (D68). Milestone 6's live step signs with a test key.",
+    "The identity provider for people (D66): Keycloak like wallet-backend, or a hosted one. Needed with the website, after milestone 9.",
+    "Inviting more people into an organisation, and changing their roles: with the website.",
+    "Changing a budget or the receivers after registration: milestone 7.",
+    "How long a signing request stays open: 10 minutes for now (LG_SIGNING_REQUEST_TTL_SECONDS); to set against how long Canton keeps a topology valid, on LocalNet."
   ]
 }

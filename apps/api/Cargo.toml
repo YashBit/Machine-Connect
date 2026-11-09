@@ -6,5 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+lg-api.workspace = true
+lg-runtime.workspace = true
+axum.workspace = true
+tokio.workspace = true
+
 [lints]
 workspace = true

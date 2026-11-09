@@ -47,6 +47,33 @@ saves those checks in `crates/lg-store/.sqlx`, so CI builds without a database
   applies every migration, runs the test, and drops it. Tests never see each other's
   rows or the dev database's.
 
+## Run the API (milestone 6)
+
+`liquid-gate-api` reads its settings from the environment. `dev/local.env` has the
+database and a local pepper; for Canton, add the participant's settings.
+
+| Setting | What | Default |
+|---|---|---|
+| `DATABASE_URL` | Postgres | (required) |
+| `LG_API_KEY_PEPPER` | Hex, at least 32 bytes: API keys are stored as an HMAC under it | (required) |
+| `LG_API_KEY_PEPPER_VERSION` | Which pepper, stored beside each key | `1` |
+| `LG_LISTEN` | Where the API listens | `127.0.0.1:8080` |
+| `LG_INSTANCE` | This process's name, as a lease owner | `lg-api` |
+| `LG_SIGNING_REQUEST_TTL_SECONDS` | How long a signing request waits for its signature | `600` |
+| `CANTON_PARTICIPANT_URL` | The participant's JSON Ledger API (serving needs it; admin commands don't) | — |
+| `CANTON_SYNCHRONIZER_ID` | The synchronizer accounts are opened on | — |
+| `CANTON_TOKEN` | A fixed token (LocalNet), or instead: | — |
+| `CANTON_TOKEN_SERVER_URL`, `CANTON_TOKEN_PATH`, `CANTON_CLIENT_ID`, `CANTON_CLIENT_SECRET`, `CANTON_AUDIENCE` | Keycloak's client-credentials grant (C8's participant) | — |
+
+```bash
+cd "$(git rev-parse --show-toplevel)" \
+&& set -a && . dev/local.env && set +a \
+&& cargo run -q -p liquid-gate-api -- admin create-organisation "Acme Research" ops@acme.example --test
+```
+
+The API key is printed once and stored nowhere. `serve` (the default) also needs the
+Canton settings; it applies migrations when it starts (D80).
+
 ## Splice LocalNet (L4)
 
 Start-up notes and scripts arrive here, including uploading C8's DAR.

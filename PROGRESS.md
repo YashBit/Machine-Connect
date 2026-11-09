@@ -11,9 +11,9 @@
 > The BUILD_README is in the repo now (`docs/BUILD_README.md`). Read §0 first: it says how
 > Yash wants to work.
 
-**Last updated:** 7 Nov 2026 · **Phase:** v0.1, Canton · **Milestone 4:** done, tag
-`v0.1.0-m4` · **Milestone 5:** done, tag `v0.1.0-m5` · **Next:** milestone 6, starting
-with the organisation API contract (§2.1)
+**Last updated:** 9 Nov 2026 · **Phase:** v0.1, Canton · **Milestone 4:** done, tag
+`v0.1.0-m4` · **Milestone 5:** done, tag `v0.1.0-m5` · **Now:** milestone 6, code delivered
+(`apply_m6b.py`) on `v1-m6/org-contract`: first build, then LNT-02 on LocalNet (§2.2)
 
 ---
 
@@ -39,6 +39,10 @@ with the organisation API contract (§2.1)
   No wildcards in chained commands (zsh stops on a wildcard that matches nothing).
 - One component per reply. End every reply with **Achieved / Next**.
 - Port from wallet-backend first, then improve; say what was ported and what changed.
+  Yash's checkout: `~/Desktop/Engineering/core_projects/canton/wallet-backend`; take files
+  from commit `457cac2896cadfe743d931edcb2e726dbc54999b` with `git archive`, so local
+  changes there never leak in. Read so far: `wb-m4.zip` (storage), `wb-m6b.zip` and the
+  onboarding files (6 and 9 Nov).
 - Git: default branch `skeleton`; branches `v1-m<N>/<topic>`; tags `v0.1.0-m<N>`;
   Conventional Commits. CI runs on pull requests and on pushes to `skeleton` only, so open
   a **draft PR** with a branch's first commit. Merge with a merge commit.
@@ -76,8 +80,8 @@ then commit `crates/lg-store/.sqlx` (CI builds offline from it; it fails if one 
 | 3 | Building blocks | `lg-canton`: participant client, errors, token cache | **Merged**; tag after LNT-01 runs on LocalNet |
 | 4 | Building blocks | `lg-store`: schema, invariants, repositories | **Done**, `v0.1.0-m4` |
 | 5 | Building blocks | Agent API: what the model sees, the HTTP API, request signatures | **Done**, `v0.1.0-m5` |
-| 6 | Authority | Onboarding: sign-up, API key, Canton party, the organisation's signing tool | **Next** (§2). Live step needs LocalNet |
-| 7 | Authority | Agent registration and revocation | Needs LocalNet + C8's DAR uploaded |
+| 6 | Authority | Onboarding: API keys, a Canton party only the organisation's key controls, the signing route | **Code delivered** (§2.2); LNT-02 needs LocalNet |
+| 7 | Authority | Agent registration and revocation, deposits (D75): prepare, sign, execute | Needs LocalNet + C8's DAR uploaded |
 | 8 | Money path | Admission (A2): implements `AgentApi::submit_payment` | Large, high risk |
 | 9 | Money path | Drain, reconcile, confirmations; `Rail::submit` for Canton | Largest, highest risk; LocalNet |
 | 10 | Agent and proof | Python SDK: `pay()`, `payment_status()`, `agent init`, `org …` | Must pass `tests/golden/*` |
@@ -88,7 +92,11 @@ then commit `crates/lg-store/.sqlx` (CI builds offline from it; it fails if one 
 
 ## 2. Next
 
-### 2.1 Milestone 6, step 1: the organisation API contract (spec only)
+### 2.1 Milestone 6, step 1: the organisation API contract (spec only) — written 9 Nov
+
+Done on `v1-m6/org-contract`: 19 planned routes with 31 worked examples, both ways in,
+roles, signing requests that carry their content (ADR 0006, D66–D73), `spec_check`
+API-12 and API-13, milestone 6's scenarios as `pending`. What was weighed:
 
 As milestone 5 began: agree the contract before any code. `spec/api.openapi.json` already
 sketches the organisation's routes for milestones 6 and 7, but for software (the CLI)
@@ -109,7 +117,16 @@ with a proposed answer for each:
 Output: planned routes with worked cases in the spec, `spec_check` green, milestone 6's
 scenarios added as `pending`. Branch `v1-m6/org-contract`.
 
-### 2.2 Milestone 6: the code
+### 2.2 Milestone 6: the code — delivered 9 Nov (ADR 0007)
+
+Narrowed (D74–D80): admin command instead of sign-up; deposits to milestone 7;
+allocation inline, finished on the next read. Built: `lg_core::org_key`,
+`lg_rail::Authority`, `lg_canton::CantonAuthority`, migration 0003 and four
+repositories, `lg_engine::{keys, organisation_api, onboarding, admin}`, four routes,
+`lg-runtime`, `liquid-gate-api` (serve, admin). Left: the first build and test run;
+LNT-02 on LocalNet (it also settles RAW vs CONCAT for the signature); then close.
+
+As first planned:
 
 Builds the routes marked `"x-milestone": 6`: sign-up (invite), API keys (HMAC + pepper),
 `POST /v1/rail-accounts` (a Canton external party; `onboarding.py` was read on 2 Nov;
@@ -142,8 +159,8 @@ saved queries in `crates/lg-store/.sqlx`; migrations 0001 and 0002.
 
 ## 4. Decisions (index)
 
-D1–D33: the 3 Nov handover (git history) and ADRs 0001–0003. **D34–D65: ADR 0005**, in
-full:
+D1–D33: the 3 Nov handover (git history) and ADRs 0001–0003. **D34–D65: ADR 0005**;
+**D66–D73: ADR 0006**; **D74–D80: ADR 0007**:
 
 | # | In short |
 |---|---|
@@ -157,6 +174,8 @@ full:
 | D63 | Reclaiming a job counts an attempt; the last one fails as `lease_expired` |
 | D64 | JSON as text, durations as milliseconds on the database's clock |
 | D65 | A job's request hash covers its organisation |
+| D74–D80 | **ADR 0007**, milestone 6 built narrow: operators make organisations and keys (admin command); one signature in milestone 6 (the topology), deposits in 7; allocation inline, finished on the next read; `lg_rail::Authority`; API keys `lg_live_`/`lg_test_` + 64 hex under a versioned pepper; `ed25519-dalek` 2.2; migrations at start-up |
+| D66–D73 | **ADR 0006**, the organisation's API: two ways in (API key, a person's token); owners and members, easy to stop; a signing request carries its content and is never signed as a bare hash; only the signature is posted; the key stays with the organisation, not in a browser in v0.1; two signatures to open a Canton account (topology, deposits); `x-examples` on planned routes; read routes by milestone |
 
 Open: Rust 1.91.1 vs newer (sqlx 0.9 needs 1.94); per-agent allowlists; how a fee in
 another instrument is held; Arc account-nonce reuse after a definite rejection; a body
@@ -178,7 +197,7 @@ instruments; ask C8); v119-0.0.2 exists, unreviewed.
 | Item | Blocks | Owner |
 |---|---|---|
 | LocalNet running (Docker + Splice quickstart, Canton 3.4.x) | Tag `v0.1.0-m3`; milestone 6's live step; milestones 7, 9 | Yash |
-| Deposits: transfer preapproval at account opening? Does it expire, who renews? | 6 | Us + C8 |
+| Deposits: does C8's `TransferPreapproval` expire, and does C8's validator renew it? cETH deposits (C8's auto-accept) in v0.1? | 6 | Yash → C8 |
 | Ledger rights for our user on C8's participant | 6, 7, 9 on DevNet | C8 |
 | What changed in v119-0.0.2; is the instrument allowlist meant to be off? | 7, 9 | Yash → C8 |
 | Keycloak access to C8's participant | 11 | C8 |
@@ -203,5 +222,5 @@ tests/golden/              canton_v3/ (C8's vectors, Python interop), lg_request
 spec/                      agent-tools.json, reasons.json, api.openapi.json, README.md
 tools/                     archcheck/, scenarios_check.py, spec_check.py, crate_age_check.py (retired, ADR 0004), interop/
 dev/                       compose.yml (Postgres 18 on 127.0.0.1:55432), local.env, README.md
-docs/                      BUILD_README.md, architecture.md, scenarios.md (137), adr/0000–0005
+docs/                      BUILD_README.md, architecture.md, scenarios.md (153), adr/0000–0007
 ```

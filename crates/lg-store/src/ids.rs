@@ -34,4 +34,6 @@ ids! {
     SubmissionId,
     /// A background job (`jobs.id`).
     JobId,
+    /// An API key (`api_keys.id`): never the key itself.
+    ApiKeyId,
 }

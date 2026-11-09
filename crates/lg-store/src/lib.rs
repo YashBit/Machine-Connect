@@ -1,9 +1,11 @@
 //! lg-store: the Postgres side of Liquid Gate (BUILD_README §4).
 //!
-//! - `migrations/0001_baseline.sql`: every table, with every invariant written as a
+//! - `migrations/`: `0001_baseline.sql` has every table, with every invariant written as a
 //!   constraint or a trigger, so the database itself refuses what must never happen
 //!   (P1): a second payment under one idempotency key, two live intents on one nonce,
-//!   a hold settled twice, a status move the state machine doesn't allow.
+//!   a hold settled twice, a status move the state machine doesn't allow. Later
+//!   migrations add to it, never change it (D43): `0002` (decisions by payment id),
+//!   `0003` (signing requests and the organisation's key).
 //! - [`MIGRATOR`]: those migrations, embedded at compile time. `lg-runtime` runs it at
 //!   start-up; the L1 tests run it on each fresh database.
 //! - [`error`]: what a refusal means, as a [`StoreError`] the engine can act on.
@@ -13,7 +15,9 @@
 //!   all or none), [`decisions`] (the record, and a payment found by its payment id),
 //!   [`jobs`] (background steps, once per request, each held by one worker at a
 //!   time), [`submissions`] (every ledger write and its log: the prepare guard and the
-//!   write-ahead).
+//!   write-ahead), [`organisations`] (with their first owner), [`api_keys`] (stored only
+//!   as an HMAC), [`rail_accounts`] (the organisation's account on a rail, and its key),
+//!   [`signing_requests`] (what only the organisation can sign, and its signature).
 //! - [`lease`]: who holds a job or a submission, and until when, by the database's
 //!   clock.
 //!
@@ -27,6 +31,7 @@
 
 use sqlx::migrate::Migrator;
 
+pub mod api_keys;
 pub mod budgets;
 pub mod decisions;
 pub mod error;
@@ -34,11 +39,17 @@ pub mod ids;
 pub mod intents;
 pub mod jobs;
 pub mod lease;
+pub mod organisations;
+pub mod rail_accounts;
 pub mod reservations;
+pub mod signing_requests;
 pub mod submissions;
 mod units;
 
 pub use error::{Rule, StoreError, constraint};
+// The engine opens transactions on the pool without naming sqlx itself.
+pub use sqlx::types::Uuid;
+pub use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 /// Every migration in `migrations/`, embedded at compile time. A migration never
 /// changes once it is merged into `skeleton`; a later change is a new migration.

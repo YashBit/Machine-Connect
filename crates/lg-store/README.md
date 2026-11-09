@@ -8,13 +8,13 @@ refuses what can't happen.
 (what to admit, when to drain: `lg-engine`); open a transaction of its own across a
 network call (rule 2). Every function takes the caller's connection or transaction.
 
-**Built in:** milestone 4. **Tested at:** L0 (pure helpers) and L1 (a real Postgres 18, a
+**Built in:** milestone 4; onboarding's tables in milestone 6. **Tested at:** L0 (pure helpers) and L1 (a real Postgres 18, a
 fresh database per test). **Scenarios:** MIG, DBE, OWN, RAL, INS, AGT, BUD, INT, FEE,
-STM, HLD, APP, RSV, SUB, JOB, KEY, DEC in `docs/scenarios.md`.
+STM, HLD, APP, RSV, SUB, JOB, KEY, DEC, SGN in `docs/scenarios.md`.
 
 | Module | Gives you | Ported from (wallet-backend) |
 |---|---|---|
-| `MIGRATOR` | The embedded migrations: `0001_baseline` (22 tables, every §4 rule), `0002_decisions_by_payment_id` | `0011`, `0029`, `0039`, `0050`–`0052`, as one fresh baseline |
+| `MIGRATOR` | The embedded migrations: `0001_baseline` (22 tables, every §4 rule), `0002_decisions_by_payment_id`, `0003_onboarding` (signing requests, the account's key) | `0011`, `0029`, `0039`, `0050`–`0052`, as one fresh baseline |
 | `error` | `StoreError`: `Refused` by a named `Rule` (`Taken`, `Unmatched`, `Invalid`, `IllegalMove`, `Immutable`), `Retry`, `Unavailable`, `Other` | — |
 | `ids` | A typed id for every table | — |
 | `lease` | `Lease`: who holds a row, for how long, on the database's clock (D64) | — |
@@ -23,7 +23,11 @@ STM, HLD, APP, RSV, SUB, JOB, KEY, DEC in `docs/scenarios.md`.
 | `reservations` | `reserve` (all or none, in a savepoint), `replace`, `settle`, `blocked`, `held_for` | `holding_input_reservations.py` and its repository |
 | `decisions` | `record` (once per payment id), `find_payment` | `ghost_decisions` |
 | `jobs` | `enqueue` (once per request), `take_due`, `complete`, `retry_later`, `fail`, `reclaim` | `registration_allocation_jobs` (`0029`) |
-| `submissions` | `create`, `advance` (the prepare guard, the write-ahead, the byte match), `take_in_flight`, `renew_lease`, `history` | `db/transaction_log.py`, `0011` |
+| `submissions` | `create`, `advance` (the prepare guard, the write-ahead, the byte match, `Allocated`), `take_in_flight`, `take_lease`, `renew_lease`, `history` | `db/transaction_log.py`, `0011` |
+| `organisations` | `create` (with its first owner) | — |
+| `api_keys` | `insert`, `find_live` (by HMAC), `revoke` | — |
+| `rail_accounts` | `open` (with the organisation's key), `get`, `live`, `activate`, `fail` | `onboarding.py` (the party record) |
+| `signing_requests` | `create` (a submission and what is to be signed), `get` (with its status), `latest_for_account`, `record_signature` (once) | `transaction.py` (the stored prepare) |
 
 Amounts cross the database as text, in `units.rs` only (D42).
 

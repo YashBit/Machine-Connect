@@ -135,6 +135,10 @@ pub enum Step<'a> {
         /// The offset its completion was read at.
         completion_offset: i64,
     },
+    /// `preflight | submitted → confirmed` for a party allocation: the ledger's own
+    /// answer, or the party being visible, confirms it. There is no update id or
+    /// completion offset to record.
+    Allocated,
     /// Any state not yet final `→ failed`: refused by the ledger, or given up before it
     /// was sent.
     Failed,
@@ -309,6 +313,20 @@ pub async fn advance(
         .await?
         .rows_affected(),
 
+        Step::Allocated => sqlx::query!(
+            "UPDATE submissions
+             SET status = 'confirmed', detail = $3::text::jsonb,
+                 lease_owner = NULL, lease_until = NULL
+             WHERE organisation_id = $1 AND id = $2 AND rail = 'canton'
+               AND status IN ('preflight', 'submitted')",
+            organisation.0,
+            id.0,
+            detail_json,
+        )
+        .execute(&mut *conn)
+        .await?
+        .rows_affected(),
+
         Step::Failed => sqlx::query!(
             "UPDATE submissions
              SET status = 'failed', detail = $3::text::jsonb,
@@ -394,6 +412,31 @@ pub async fn take_in_flight(
             })
         })
         .collect()
+}
+
+/// Takes the lease on one submission still in flight, if no one holds it now (its lease
+/// ran out, or it never had one): for finishing a submission whose sender may have died.
+/// `false`: someone holds it, or it has settled, and nothing changed.
+pub async fn take_lease(
+    conn: &mut PgConnection,
+    organisation: OrganisationId,
+    id: SubmissionId,
+    lease: Lease<'_>,
+) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE submissions
+         SET lease_owner = $3, lease_until = now() + $4::bigint * interval '1 millisecond'
+         WHERE organisation_id = $1 AND id = $2
+           AND status IN ('preflight', 'submitted')
+           AND (lease_until IS NULL OR lease_until < now())",
+        organisation.0,
+        id.0,
+        lease.owner,
+        millis(lease.ttl),
+    )
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Extends the lease on a submission still in flight. `false`: `lease.owner` doesn't

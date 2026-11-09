@@ -29,8 +29,8 @@ use proptest::test_runner::TestRunner;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
 
-/// Every table the baseline creates, in byte order.
-const TABLES: [&str; 22] = [
+/// Every table the migrations create, in byte order.
+const TABLES: [&str; 23] = [
     "agents",
     "api_keys",
     "budget_holds",
@@ -51,6 +51,7 @@ const TABLES: [&str; 22] = [
     "relayers",
     "request_nonces",
     "reservations",
+    "signing_requests",
     "submissions",
     "transaction_log",
 ];

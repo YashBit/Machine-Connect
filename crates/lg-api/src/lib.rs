@@ -1,9 +1,13 @@
 //! lg-api: HTTP only (P4). Routes, request parsing, and turning the engine's answers
 //! into status codes and JSON. It decides nothing: every question goes to an
-//! [`AgentApi`] (`lg-engine`).
+//! [`AgentApi`] or an [`OrganisationApi`] (`lg-engine`).
 //!
-//! The agent's endpoints (milestone 5). Their one home is `spec/api.openapi.json`;
-//! test `api_11` sends every worked case in it through these routes.
+//! Their one home is `spec/api.openapi.json`; tests `api_11` send every worked case in it
+//! through these routes. Three routers, so each app serves what it has built:
+//! [`router`] (the agent's, milestone 5), [`organisation_router`] (milestone 6) and
+//! [`health_router`].
+//!
+//! The agent's endpoints:
 //!
 //! | Route | Does |
 //! |---|---|
@@ -20,14 +24,29 @@
 //! - 400: `invalid_request`: the request was malformed. A bug; never retried.
 //! - 401: `unauthenticated`: the agent's signature is missing or wrong.
 //! - 503: `unavailable`: retry under the same payment id. 500: `internal`: a bug.
+//!
+//! The organisation's endpoints (milestone 6), each with `Authorization: Bearer <API key>`:
+//!
+//! | Route | Does |
+//! |---|---|
+//! | `POST /v1/rail-accounts` | Opens the organisation's account: 201 with the signing request |
+//! | `GET /v1/rail-accounts/{id}` | The account, and the request waiting for a signature |
+//! | `GET /v1/signing-requests/{id}` | A request, with everything it asks to sign |
+//! | `POST /v1/signing-requests/{id}` | The organisation's signature: 202 once sent |
+//!
+//! 401 no or a wrong key; 403 a member asked for an owner's action; 404 not in this
+//! organisation; 409 the state forbids it; 400 malformed; 503 retry; 500 a bug.
 
 use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::{get, post};
 use lg_engine::agent_api::AgentApi;
+use lg_engine::organisation_api::OrganisationApi;
 
 mod dto;
+mod org_dto;
+mod organisation;
 mod routes;
 
 /// The agent's HTTP API, answering through `engine`.
@@ -38,4 +57,24 @@ pub fn router<E: AgentApi>(engine: E) -> Router {
         .route("/v1/payments", post(routes::submit::<E>))
         .route("/v1/payments/{payment_id}", get(routes::status::<E>))
         .with_state(Arc::new(engine))
+}
+
+/// The organisation's HTTP API (milestone 6), answering through `engine`.
+pub fn organisation_router<E: OrganisationApi>(engine: E) -> Router {
+    Router::new()
+        .route("/v1/rail-accounts", post(organisation::open_account::<E>))
+        .route(
+            "/v1/rail-accounts/{rail_account_id}",
+            get(organisation::rail_account::<E>),
+        )
+        .route(
+            "/v1/signing-requests/{signing_request_id}",
+            get(organisation::signing_request::<E>).post(organisation::sign::<E>),
+        )
+        .with_state(Arc::new(engine))
+}
+
+/// `GET /healthz` alone, for an app that serves no agent routes yet.
+pub fn health_router() -> Router {
+    Router::new().route("/healthz", get(routes::health))
 }
