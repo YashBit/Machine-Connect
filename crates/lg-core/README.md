@@ -8,7 +8,7 @@ budget limits ended up in the database (`lg-store`, D37, D40).
 **Must never:** do I/O, read a clock, use floats, or sign payments in a backend build
 (agent signing sits behind the `signer` feature, for the SDK and tests).
 
-**Built in:** milestone 1. **Tested at:** L0. **Scenarios:** AMT, FLD, MSG, SIG, SCH, SEC
+**Built in:** milestone 1. **Tested at:** L0. **Scenarios:** AMT, FLD, MSG, SIG, SCH, SEC, OKY
 in `docs/scenarios.md`.
 
 ## What's inside
@@ -21,6 +21,7 @@ in `docs/scenarios.md`.
 | `canton_v3::keys` | `AgentPublicKey`, `AgentSignature`, read from DER hex; verification accepts high-s |
 | `canton_v3::signer` | `AgentSigningKey`: only with the `signer` feature or in tests |
 | `scheme` | `SigningScheme`, `SchemeId`, `VerifyError`: the seam a second rail plugs into |
+| `org_key` | `OrganisationKey` (Ed25519, its Canton DER form, a strict `verify`), `signature_from_hex` |
 
 ## Run
 

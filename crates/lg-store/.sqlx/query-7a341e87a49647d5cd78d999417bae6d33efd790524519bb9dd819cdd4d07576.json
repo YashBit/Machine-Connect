@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memberships (organisation_id, email, role) VALUES ($1, lower($2), 'owner')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a341e87a49647d5cd78d999417bae6d33efd790524519bb9dd819cdd4d07576"
+}

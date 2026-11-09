@@ -8,7 +8,19 @@ publish.workspace = true
 
 [dependencies]
 lg-core.workspace = true
+lg-rail.workspace = true
+lg-store.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+hmac.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+lg-testkit.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

@@ -8,12 +8,15 @@
 //!   [`Transport`], [`TokenSource`], [`Sleeper`].
 //! - [`http`]: the production transport (`reqwest`) and the jittered wait.
 //! - [`auth`]: the token cache and the Keycloak client-credentials grant.
+//! - [`authority`]: opening an organisation's account (an external party), as
+//!   `lg-rail`'s [`lg_rail::Authority`].
 //!
 //! Milestone 3 builds these. `Rail` for Canton arrives with the milestones that use
 //! it: reading delegations with registration (6), the grouped transfer with the
 //! drain (8).
 
 pub mod auth;
+pub mod authority;
 pub mod client;
 pub mod error;
 pub mod http;
@@ -23,6 +26,7 @@ pub mod http;
 mod test_support;
 
 pub use auth::{ClientCredentials, FreshToken, StaticToken, TokenCache, TokenFetcher};
+pub use authority::{CantonAuthority, fingerprint_from_party_id};
 pub use client::{
     Body, Client, Method, Request, Response, Sleeper, TokenSource, Transport, TransportError,
 };

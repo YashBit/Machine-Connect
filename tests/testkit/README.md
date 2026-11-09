@@ -14,3 +14,5 @@ injection arrives with the drain (milestones 8 and 9).
 | `fake_rail` | `FakeRail`: an in-memory Canton-like ledger that can reject, lose an answer or fail a read on cue (`SubmitFault`) |
 | `conformance` | The suite every `Rail` must pass, and the `Harness` a test environment implements to run it |
 | `db` | Builders for L1 tests: `world` makes a complete, valid set of rows (the key scenario's research firm), so a test writes only the rows it is about; `intent`, `batch`; `cc` and the budget's limits |
+| `fake_authority` | `FakeAuthority`: the organisation's signed actions on a scripted ledger; allocates, refuses, loses the answer, or stalls (`Opening`) |
+| `org_key` | `TestOrgKey`: an organisation's Ed25519 key for tests |

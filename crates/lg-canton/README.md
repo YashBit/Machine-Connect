@@ -13,13 +13,14 @@ that use it: reading delegations with registration (7), the grouped transfer wit
 drain (9).
 **Tested at:** L0 (each module's logic), L3 (the real HTTP stack against a mock
 participant and a mock Keycloak), L4 (a smoke test on LocalNet, run on demand).
-**Scenarios:** CER, CLI, TOK, NET, LNT in `docs/scenarios.md`.
+**Scenarios:** CER, CLI, TOK, NET, LNT, ACC in `docs/scenarios.md`.
 
 | Module | One job | Ported from (wallet-backend) |
 |---|---|---|
 | `error` | What a failed call means: every Canton failure as a `LedgerError` | `common/services/ledger/error.py` (`from_exception`), `signed_batch/drain.py` (`definitive_rejection`) |
 | `client` | One call with auth and retries: the current token on every attempt, one fresh token after a 401, retries through `lg_rail::with_retries`. No I/O of its own: it works over the `Transport`, `TokenSource` and `Sleeper` seams | `common/services/ledger/ledger_api_base_client.py` (`request`) |
 | `http` | Moving bytes: `reqwest` behind `Transport` (plain HTTP for now), the jittered wait behind `Sleeper`, default timeouts | `ledger_api_base_client.py` (`create`), `ledger_api/client.py` (submission timeouts) |
+| `authority` | Opening an organisation's account as `lg_rail::Authority`: generate-topology (refused unless the party id ends with the key's fingerprint), allocate (a 409 or a lost answer is success once the party is visible), party lookup, ledger end | `ledger_api/onboarding.py`, `ledger_api/_util.py` |
 | `auth` | When to fetch a token (`TokenCache`: reuse until 30 s before expiry, one refresher at a time) and how (`ClientCredentials`: Keycloak's client-credentials grant, over the same `Transport`) | `common/services/idp/auth_headers_manager.py` |
 
 `ParticipantClient` names the production combination. Wiring it from configuration is

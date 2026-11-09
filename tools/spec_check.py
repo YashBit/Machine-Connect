@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the contracts in spec/ (milestone 5, scenarios API-01..03, API-10 and API-12).
+"""Checks the contracts in spec/ (milestones 5 and 6, scenarios API-01..03, API-10, API-12 and API-13).
 
 agent-tools.json (model and SDK), reasons.json (every refusal) and api.openapi.json
 (SDK and backend) must be well formed and consistent with each other and with
@@ -129,6 +129,9 @@ def problems(value, schema: dict, at: str = "$") -> list[str]:
             found.append(f"{at}: length {len(value)} out of range")
         if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
             found.append(f"{at}: {value!r} does not match {schema['pattern']}")
+    elif kind == "boolean":
+        if not isinstance(value, bool):
+            return [f"{at}: not a boolean"]
     elif kind == "integer":
         if not isinstance(value, int) or isinstance(value, bool):
             return [f"{at}: not an integer"]
@@ -184,10 +187,15 @@ def all_refs(node):
             yield from all_refs(item)
 
 
-def api_12_every_route_is_built_or_planned_and_only_organisations_send_an_api_key() -> None:
+ORGANISATION = [{"organisation_api_key": []}, {"person_token": []}]
+CALLERS = {"api_key", "person"}
+
+
+def api_12_every_route_is_built_or_planned_and_says_who_may_call_it() -> None:
     schemas = API["components"]["schemas"]
     for target in all_refs(API):
         assert target.removeprefix("#/components/schemas/") in schemas, f"dangling $ref {target}"
+    assert set(API["components"]["securitySchemes"]) == {"organisation_api_key", "person_token"}
     built = planned = 0
     for path, method, operation in operations():
         name = f"{method.upper()} {path}"
@@ -197,17 +205,91 @@ def api_12_every_route_is_built_or_planned_and_only_organisations_send_an_api_ke
         assert has_cases != (milestone is not None), f"{name}: either worked cases (built) or x-milestone (planned)"
         if has_cases:
             built += 1
-            # The agent's routes: payments and requests are signed with the agent's own key.
-            assert not operation.get("security"), f"{name}: an agent's host never holds an API key"
         else:
             planned += 1
-            assert isinstance(milestone, int) and milestone > 5, f"{name}: names the milestone that builds it"
-            sign_up = path == "/v1/organisations"
-            needs_key = operation.get("security") == [{"organisation_api_key": []}]
-            assert needs_key != sign_up, f"{name}: organisation routes need the API key; sign-up needs an invite"
-        for code, response in operation["responses"].items():
+            # A milestone after the agent API, or the website (D74).
+            assert milestone == "website" or (isinstance(milestone, int) and milestone > 5), (
+                f"{name}: names the milestone that builds it")
+        for code in operation["responses"]:
             assert code.isdigit(), f"{name}: {code}"
-    assert built >= 4 and planned >= 8, (built, planned)
+        if path == "/v1/organisations":
+            assert operation.get("security") == [], f"{name}: sign-up needs an invite, not a key"
+            assert "x-roles" not in operation, f"{name}: nobody has a role before sign-up"
+            continue
+        if not operation.get("security"):
+            # The agent's routes: payments and requests are signed with the agent's own key.
+            assert has_cases, f"{name}: every agent route is built (milestone 5)"
+            continue
+        # D66: the organisation's software sends its API key; a person sends a token.
+        assert operation["security"] == ORGANISATION, f"{name}: the API key or a person's token"
+        # D67: members read and stop; only owners start or grant anything.
+        roles = operation.get("x-roles")
+        if method == "get" or path.endswith("/revoke"):
+            assert roles == ["owner", "member"], f"{name}: owners and members"
+        else:
+            assert roles == ["owner"], f"{name}: owners only"
+    assert built >= 8 and planned >= 8, (built, planned)
+
+
+def signing_requests(node):
+    """Every signing request inside an example's body."""
+    if isinstance(node, dict):
+        if "purpose" in node and "hash_hex" in node:
+            yield node
+        for value in node.values():
+            yield from signing_requests(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from signing_requests(item)
+
+
+def api_13_every_planned_route_has_worked_examples_that_match_its_schemas_and_roles() -> None:
+    examples = 0
+    for path, method, operation in operations():
+        name = f"{method.upper()} {path}"
+        planned = "x-milestone" in operation
+        if planned:
+            assert operation.get("x-examples"), f"{name}: a planned route shows how it answers"
+        else:
+            assert "x-examples" not in operation, f"{name}: a built route has x-cases, not x-examples"
+        # Built routes' cases are checked against the schemas by API-10; here, who calls.
+        worked = operation.get("x-examples", []) + (
+            operation.get("x-cases", []) if operation.get("security") else [])
+        roles = operation.get("x-roles")
+        for example in worked:
+            examples += 1
+            label = f"{name}: {example['name']}"
+            request, response = example["request"], example["response"]
+            documented = operation["responses"].get(str(response["status"]))
+            assert documented, f"{label}: status {response['status']} is not documented"
+            if planned:
+                if "body" in request and request.get("valid", True):
+                    schema = operation["requestBody"]["content"]["application/json"]["schema"]
+                    assert not problems(request["body"], schema), f"{label}: {problems(request['body'], schema)}"
+                if not request.get("valid", True):
+                    assert response["status"] in (400, 401), f"{label}: an invalid request is 400 or 401"
+                if "body" in response:
+                    schema = documented["content"]["application/json"]["schema"]
+                    assert not problems(response["body"], schema), f"{label}: {problems(response['body'], schema)}"
+            caller = request.get("caller")
+            if roles is None:
+                assert caller is None, f"{label}: no caller before sign-up"
+            else:
+                assert caller and caller["kind"] in CALLERS, f"{label}: says who calls"
+                # An API key acts as an owner (D67).
+                role = "owner" if caller["kind"] == "api_key" else caller["role"]
+                allowed = role in roles
+                assert allowed == (response["status"] != 403), f"{label}: {role} vs {roles}"
+            # D68: a signing request carries what is signed, never a bare hash.
+            for request_ in signing_requests(response.get("body")):
+                if request_["purpose"] == "open_account":
+                    assert request_.get("topology_transactions_b64"), f"{label}: the topology to sign"
+                    assert "prepared_transaction_b64" not in request_, f"{label}: no prepared transaction"
+                else:
+                    assert request_.get("prepared_transaction_b64"), f"{label}: the transaction to sign"
+                    assert request_.get("hashing_scheme_version"), f"{label}: its hashing scheme"
+                    assert "topology_transactions_b64" not in request_, f"{label}: no topology"
+    assert examples >= 20, examples
 
 
 CHECKS = [
@@ -215,7 +297,8 @@ CHECKS = [
     api_02_amounts_and_memos_follow_lg_cores_rules,
     api_03_every_reason_is_unique_well_formed_and_says_nothing_was_paid,
     api_10_every_worked_case_in_the_http_api_matches_its_schemas,
-    api_12_every_route_is_built_or_planned_and_only_organisations_send_an_api_key,
+    api_12_every_route_is_built_or_planned_and_says_who_may_call_it,
+    api_13_every_planned_route_has_worked_examples_that_match_its_schemas_and_roles,
 ]
 
 
@@ -232,8 +315,9 @@ def main() -> int:
         return 1
     cases = sum(len(op.get("x-cases", [])) for _, _, op in operations())
     planned = sum("x-milestone" in op for _, _, op in operations())
+    examples = sum(len(op.get("x-examples", [])) for _, _, op in operations())
     print(f"spec_check: {len(TOOLS['tools'])} tools, {len(REASONS['reasons'])} reasons, "
-          f"{cases} HTTP cases and {planned} planned routes are consistent")
+          f"{cases} HTTP cases, and {planned} planned routes with {examples} examples are consistent")
     return 0
 
 

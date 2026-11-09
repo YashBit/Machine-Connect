@@ -1,4 +1,4 @@
-# Contracts (milestone 5)
+# Contracts (milestones 5 and 6)
 
 Each file is the one home for one contract (P3). Code on every side reads it or is
 checked against it; nothing restates it.
@@ -7,7 +7,7 @@ checked against it; nothing restates it.
 |---|---|---|---|
 | `agent-tools.json` | The model and the SDK | The two tools, `pay` and `payment_status`: their inputs, their results, and the five statuses | `tools/spec_check.py` (API-01, API-02) |
 | `reasons.json` | Backend, SDK and model | Every reason a payment is refused or fails, with the message the model reads | `tools/spec_check.py` (API-03); a test in each crate that emits codes (API-04) |
-| `api.openapi.json` | Liquid Gate and its callers: the agent's SDK, and the organisation's software | The HTTP API: routes, bodies, status codes. Built routes carry worked cases (`x-cases`); planned ones name the milestone that builds them (`x-milestone`) | `tools/spec_check.py` (API-10, API-12); `lg-api` runs every case through its routes (API-11) |
+| `api.openapi.json` | Liquid Gate and its callers: the agent's SDK, and the organisation's software | The HTTP API: routes, bodies, status codes, who may call each route. Built routes carry worked cases (`x-cases`); planned ones name the milestone that builds them (`x-milestone`) and show how they answer (`x-examples`, which become `x-cases` once built) | `tools/spec_check.py` (API-10, API-12, API-13); `lg-api` runs every case through its routes (API-11) |
 
 ## Rules the tools follow
 
@@ -27,8 +27,20 @@ checked against it; nothing restates it.
   `lg/request/v1|registration_id|timestamp|nonce|METHOD|path|sha256(body)`, sent in the
   `lg-` headers. Defined in `lg-core` (`request_v1`); golden vectors from an independent
   Python implementation in `tests/golden/lg_request_v1/`.
-- **The organisation signs through one route.** Opening an account, registering an
-  agent and revoking one each answer with a *signing request*; the organisation signs its
-  hash with its own key and posts the signature to `/v1/signing-requests/{id}`.
-- **Who sends what:** the organisation's software sends its API key; an agent's host
-  never holds one, because the agent signs with its own key instead.
+- **Who sends what (D66):** the organisation's software sends its API key, which acts as an
+  owner; a person on the website sends a token from Liquid Gate's identity provider; an
+  agent's host never holds either, because the agent signs with its own key instead.
+- **Roles (D67):** owners do everything; members read, and can revoke an agent or an API
+  key. Stopping is easy, starting is not. Each organisation route lists its roles
+  (`x-roles`).
+- **The organisation signs through one route, and never signs a bare hash (D68, D69).**
+  Opening an account, accepting deposits, registering an agent and revoking one each
+  answer with a *signing request* that carries everything to be signed: the topology
+  transactions, or the prepared transaction and its hashing scheme. The organisation's
+  tool recomputes the hash from that content and checks the content does what the purpose
+  says, then posts only the signature to `/v1/signing-requests/{id}`. Liquid Gate checks
+  the signature with the account's key over the hash it stored, and submits only the
+  transaction it stored.
+- **The organisation's key stays with the organisation (D70):** in its tool's key file or
+  its own key service, backed up by it. Not in a browser in v0.1: one key controls the
+  account, and a key that can't be exported can't be backed up.

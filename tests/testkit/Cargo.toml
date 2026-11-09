@@ -12,6 +12,7 @@ publish.workspace = true
 lg-core.workspace = true
 lg-rail.workspace = true
 lg-store.workspace = true
+ed25519-dalek.workspace = true
 hex.workspace = true
 k256.workspace = true
 sqlx.workspace = true

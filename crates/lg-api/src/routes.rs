@@ -129,10 +129,10 @@ fn engine_failure(error: EngineError) -> Response {
     }
 }
 
-fn invalid(detail: String) -> Response {
+pub(crate) fn invalid(detail: String) -> Response {
     failure(StatusCode::BAD_REQUEST, "invalid_request", detail)
 }
 
-fn failure(status: StatusCode, error: &'static str, detail: String) -> Response {
+pub(crate) fn failure(status: StatusCode, error: &'static str, detail: String) -> Response {
     (status, Json(ErrorBody { error, detail })).into_response()
 }
