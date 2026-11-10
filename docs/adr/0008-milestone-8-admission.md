@@ -31,10 +31,10 @@ the checks.
 
 | # | Decision |
 |---|---|
-| D81 | **Ledger-free work first.** Milestone 8 now. Then 9 if C8 has said who submits payments, else 10 first, because the drain is what that answer changes. Then 7, once C8 answers and LocalNet runs; then 11. Milestone numbers are unchanged. |
+| D81 | **What needs no one else comes first** (Yash, 10 Nov: quick wins). Milestone 8 (cards A–D), then the `k256` card (D83), then milestone 10 (the Python SDK). The tags of milestones 3 and 6 land whenever LocalNet runs, beside the rest. Then the questions go to C8 (D82), and 7, 9 and 11 follow its answers. Milestone 7 can move up if LocalNet runs before C8 answers: it can be built and tested there with the DAR we already hold (v119-0.0.1, the one on DevNet). Milestone numbers are unchanged. |
 | D82 | **Questions for C8 are collected** in PROGRESS §6 and sent in one message once we have done everything we can without them. |
 | D83 | **The `k256` card (ADR 0002) moves** to right after milestone 8 merges, and at the latest before anything runs on DevNet (milestone 11). Waiting is safe for the reason ADR 0002 gives: the backend only verifies, over public inputs. Until then, no crate imports `k256` outside `lg-core` and the testkit, so the upgrade stays small. |
-| D84 | **Five cards.** A: this ADR, the scenarios, the reasons, the spec. B: the decision, as a pure function (L0). C: `submit_payment` in one transaction (L1). D: `fee_quote`, `payment_status`, and serving the agent routes. E: holding reservations, last, and dropped if C8 submits for us. |
+| D84 | **Four cards, so milestone 8 doesn't wait on C8.** A: this ADR, the scenarios, the reasons, the spec. B: the checks, as a pure function (L0). C: `submit_payment` in one transaction (L1). D: `fee_quote`, `payment_status`, and serving the agent routes. Holding reservations (ADM-17, ADM-18) depend on who submits payments, so they move to milestone 9, which that answer shapes anyway. |
 | D85 | **`GET /v1/agents/{agent_id}/payments` moves to milestone 11**, beside the decisions export. It reads the record admission writes; nothing in milestone 8 needs it. |
 
 ### Admission
@@ -43,7 +43,7 @@ the checks.
 |---|---|
 | D86 | **Nothing is recorded before the payment is authenticated.** Admission finds the delegation by rail and registration id, reads the signed fields with the decimals of instruments we list, and verifies the signature with the delegation's key. Until that passes, a failure writes nothing: an unknown registration id or a bad signature is unauthenticated (401); an unknown rail or a field `lg-core` can't read is refused `invalid_request`; an instrument we don't list is refused `no_budget`. A decision under an agent's payment id is that agent's record; otherwise anyone who knows a registration id could write refusals into it. |
 | D87 | **One decision per authenticated payment id, and the first stands.** The same payment again (same id, same signature) gets the first answer, as the payment stands now, including when two copies race (the unique index keeps one, as in `pool.py`). A different payment under a used id is `invalid_request` and changes nothing. The decision keeps the submitted payment with its signature (`decisions.request`), so a repeat of a refused payment is recognised the same way as one of an admitted payment. |
-| D88 | **The checks run in a fixed order, and the first that fails gives the reason:** (1) authenticity (D86); (2) repeat (D87); (3) the signed sender and provider are the delegation's, else `invalid_request`; (4) agent and delegation: pending or not yet on the ledger is `agent_not_active`, revoked or archived is `agent_revoked`; (5) the rail account is active, else `rail_not_funded`; (6) the receiver is on the allowlist, else `receiver_not_allowed`; (7) the agent has a budget for the instrument, else `no_budget`; (8) expiry (D92); (9) queue (D91); (10) nonce (D90); (11) fee (D93); (12) duplicate (D95); (13) budget holds: `over_payment_limit`, `over_max_fee`, `over_daily_limit`; (14) funds: `insufficient_funds` (card E). What a person must fix comes before what the SDK fixes by re-signing (expiry, nonce, fee), so the SDK never re-signs a payment that would be refused anyway. |
+| D88 | **The checks run in a fixed order, and the first that fails gives the reason:** (1) authenticity (D86); (2) repeat (D87); (3) the signed sender and provider are the delegation's, else `invalid_request`; (4) agent and delegation: pending or not yet on the ledger is `agent_not_active`, revoked or archived is `agent_revoked`; (5) the rail account is active, else `rail_not_funded`; (6) the receiver is on the allowlist, else `receiver_not_allowed`; (7) the agent has a budget for the instrument, else `no_budget`; (8) expiry (D92); (9) queue (D91); (10) nonce (D90); (11) fee (D93); (12) duplicate (D95); (13) budget holds: `over_payment_limit`, `over_max_fee`, `over_daily_limit`; (14) funds: `insufficient_funds` (milestone 9, D84). What a person must fix comes before what the SDK fixes by re-signing (expiry, nonce, fee), so the SDK never re-signs a payment that would be refused anyway. |
 | D89 | **One agent's payments on a rail are admitted one at a time.** Admission locks the agent's delegation row first, then budget rows in id order. The nonce chain, the queue cap and the duplicate check can't race, and two admissions can't deadlock. Locking only the budget (as `lg_store::budgets::hold` does) would serialise per instrument, not per agent. |
 | D90 | **The next nonce** is one past the highest pending or draining nonce on the delegation, and never below the stored ledger nonce (wallet-backend's `next_free_nonce`, ported). Not "ledger nonce + count": a draining payment that already executed is still live until reconciled. Admission doesn't read the ledger: the drain keeps the stored nonce current (milestone 9), and a stale one can only make a payment fail, never pay twice. |
 | D91 | **At most 20 payments pending or draining per delegation**, else `too_many_pending` (wallet-backend's `max_live_per_sender`). A drain takes an agent's chain whole (wallet-backend's `_group_whole_delegations`), so the cap keeps one agent's chain inside a batch's 50 legs (BAT-01). |
@@ -58,7 +58,8 @@ the checks.
 ## Consequences
 
 - Every refusal has a scenario (ADM-01..18, FEE-02, STS-01..02, RUN-02), written down as
-  `pending` now; each card turns its own to `active`.
+  `pending`; each card turns its own to `active`. ADM-17 and ADM-18 stay pending into
+  milestone 9 (D84).
 - Admission holds a row lock on the delegation for one short transaction. The drain's
   writes to that row wait for it, so nothing slow may run inside (rule 2).
 - Changing the fee means changing a setting and restarting, until the fees model lands.
@@ -66,7 +67,7 @@ the checks.
 
 ## Open
 
-- **Who submits payments** (us, or C8 for us): decides milestone 9 and card E.
+- **Who submits payments** (us, or C8 for us): decides milestone 9, holdings included.
 - **What C8's execute checks about fee legs**, to confirm against the DAR or with C8
   before DevNet.
 - **The model's self-reported name** (`decisions.model`): the SDK doesn't send one until

@@ -7,11 +7,12 @@ drain (A3), reconcile (A4), confirmations. Decides *what* happens; `lg-api` and
 **Must never:** speak HTTP; name a chain or depend on a rail adapter (it sees rails only
 through `lg-rail`); hold a DB transaction open across a network call (rule 2).
 
-**Built in:** milestone 5 (the `AgentApi` port), 6 (onboarding), then 7–9.
-**Tested at:** L1, L2.
+**Built in:** milestone 5 (the `AgentApi` port), 6 (onboarding), 8 (admission), then 7 and 9.
+**Tested at:** L0 (the admission checks), L1, L2.
 
 | Module | Gives you |
 |---|---|
+| `admission` | Admission (A2, ADR 0008). `checks`: steps 3–12 of D88 as one pure function, `decide`, over a `Snapshot` read under the delegation's lock; the first failing check gives the `Reason` |
 | `agent_api` | `AgentApi`: what an agent can ask (a fee quote, a payment, a payment's status) and every answer it can get. Admission implements it in milestone 8; until then `lg-api` is tested against a fake |
 | `organisation_api` | `OrganisationApi`: authenticate, open an account, read it, read a signing request, sign it; the views and `OrgError` |
 | `onboarding` | `Onboarding`: those use cases over Postgres and an `lg_rail::Authority` (ADR 0007) |
