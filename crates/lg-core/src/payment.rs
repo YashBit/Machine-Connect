@@ -107,6 +107,8 @@ pub enum Reason {
     OverMaxFee,
     /// `possible_duplicate`
     PossibleDuplicate,
+    /// `too_many_pending`
+    TooManyPending,
     /// `insufficient_funds`
     InsufficientFunds,
     /// `fee_changed`
@@ -115,6 +117,8 @@ pub enum Reason {
     WrongNonce,
     /// `expired`
     Expired,
+    /// `expiry_too_long`
+    ExpiryTooLong,
     /// `earlier_payment_failed`
     EarlierPaymentFailed,
     /// `rejected_by_ledger`
@@ -129,7 +133,7 @@ pub enum Reason {
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 18] = [
+    pub const ALL: [Reason; 20] = [
         Reason::ReceiverNotAllowed,
         Reason::RailNotFunded,
         Reason::AgentNotActive,
@@ -139,10 +143,12 @@ impl Reason {
         Reason::OverDailyLimit,
         Reason::OverMaxFee,
         Reason::PossibleDuplicate,
+        Reason::TooManyPending,
         Reason::InsufficientFunds,
         Reason::FeeChanged,
         Reason::WrongNonce,
         Reason::Expired,
+        Reason::ExpiryTooLong,
         Reason::EarlierPaymentFailed,
         Reason::RejectedByLedger,
         Reason::TooManyAttempts,
@@ -162,10 +168,12 @@ impl Reason {
             Reason::OverDailyLimit => "over_daily_limit",
             Reason::OverMaxFee => "over_max_fee",
             Reason::PossibleDuplicate => "possible_duplicate",
+            Reason::TooManyPending => "too_many_pending",
             Reason::InsufficientFunds => "insufficient_funds",
             Reason::FeeChanged => "fee_changed",
             Reason::WrongNonce => "wrong_nonce",
             Reason::Expired => "expired",
+            Reason::ExpiryTooLong => "expiry_too_long",
             Reason::EarlierPaymentFailed => "earlier_payment_failed",
             Reason::RejectedByLedger => "rejected_by_ledger",
             Reason::TooManyAttempts => "too_many_attempts",

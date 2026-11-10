@@ -1,144 +1,87 @@
-# Liquid Gate — Progress (handover)
+# Liquid Gate — Progress (handoff)
 
-> **Next chat: before anything else, ask Yash for the repo zip** and wait for it. Do not
-> write code from memory or from this file alone. Yash makes the zip with:
->
-> ```bash
-> cd "$(git rev-parse --show-toplevel)" && git switch skeleton && git pull origin skeleton \
-> && git archive --format=zip -o ~/liquid-gate.zip HEAD
-> ```
->
-> The BUILD_README is in the repo now (`docs/BUILD_README.md`). Read §0 first: it says how
-> Yash wants to work.
+> **Starting a new chat?** Upload this file, `docs/BUILD_README.md`, your repo's `tree` (or a zip), and the C8 DAR (`third_party/c8/transfer-with-fee-v119-0_0_1-d3b94754.dar`). Add wallet-backend files only when a milestone needs them (§6 lists what's already been read). Read §0 first: it says how Yash wants to work.
 
-**Last updated:** 9 Nov 2026 · **Phase:** v0.1, Canton · **Milestone 4:** done, tag
-`v0.1.0-m4` · **Milestone 5:** done, tag `v0.1.0-m5` · **Now:** milestone 6, code delivered
-(`apply_m6b.py`) on `v1-m6/org-contract`: first build, then LNT-02 on LocalNet (§2.2)
+**Last updated:** 2 Nov 2026 · **Phase:** v0.1, Canton · **Milestone 1:** done, tagged `v0.1.0-m1` (commit `1f012a5` on `skeleton`) · **Milestone 2:** in progress on `v1-m2/lg-rail`, testing not finished
 
 ---
 
 ## 0. Working agreement
 
-- Plain, short English. Bullets. Story before detail. No filler. When Yash asks for "the
-  directories and then the code", give exactly that: a tree, the files, the commands.
-- **Files:** whole files only. For more than about three files, deliver one
-  `apply_<name>.py` (files base64-embedded, checksummed, refuses to run on the wrong
-  branch or over a changed file) plus the same files as reading cards. Card names are the
-  path with `/` → `-`; always print the exact target path beside each. Apply scripts are
-  never committed (`.gitignore`).
-- **Who runs what:** Yash runs every build, test and check, and pastes the output. Claude
-  may run only Python checks on its own new files (`spec_check`, `scenarios_check`, a
-  vector generator, the apply script on a copy) and says so. Since Claude can't compile,
-  it names the lines it is least sure of.
-- **New dependencies:** Claude checks on crates.io that each new version (and the main
-  ones it pulls in) is at least 14 days old, and gives `cargo update -p NAME --precise V`
-  for any that isn't (D45).
-- Every command block starts with `cd "$(git rev-parse --show-toplevel)"` and chains with
-  `&&`. Docker Desktop must be running for the database, and every block that builds
-  starts the database (`docker compose … up -d --wait`). Prefix `gh` with `GH_PAGER=cat`.
-  No wildcards in chained commands (zsh stops on a wildcard that matches nothing).
+- Plain, short English. Bullets. Story before detail. No filler.
+- Deliver **individual files**, each with its exact path. No zips unless Yash asks.
+- **Don't run tests, builds or other compute unless Yash asks.** Yash runs the checks and pastes the output.
 - One component per reply. End every reply with **Achieved / Next**.
-- Port from wallet-backend first, then improve; say what was ported and what changed.
-  Yash's checkout: `~/Desktop/Engineering/core_projects/canton/wallet-backend`; take files
-  from commit `457cac2896cadfe743d931edcb2e726dbc54999b` with `git archive`, so local
-  changes there never leak in. Read so far: `wb-m4.zip` (storage), `wb-m6b.zip` and the
-  onboarding files (6 and 9 Nov).
-- Git: default branch `skeleton`; branches `v1-m<N>/<topic>`; tags `v0.1.0-m<N>`;
-  Conventional Commits. CI runs on pull requests and on pushes to `skeleton` only, so open
-  a **draft PR** with a branch's first commit. Merge with a merge commit.
-- The eight principles (`CONTRIBUTING.md` §1) apply; Yash asks for DRY and separation of
-  concerns in particular. Archcheck stays as it is.
-
-**The everyday block** (also `CONTRIBUTING.md` §4):
-
-```bash
-cd "$(git rev-parse --show-toplevel)" \
-&& docker compose -f dev/compose.yml up -d --wait \
-&& cargo fmt --all \
-&& cargo clippy --workspace --all-targets --all-features -- -D warnings \
-&& cargo test --workspace --all-features \
-&& python3 tools/scenarios_check.py \
-&& python3 tools/spec_check.py \
-&& python3 tools/archcheck/archcheck.py \
-&& cargo deny check \
-&& echo "ALL GREEN"
-```
-
-After changing an `lg-store` query or a migration:
-`sqlx migrate run --source crates/lg-store/migrations && (cd crates/lg-store && cargo sqlx prepare)`,
-then commit `crates/lg-store/.sqlx` (CI builds offline from it; it fails if one is missing).
+- Port from wallet-backend first, then improve. Say what was ported and what changed.
+- Git: the default branch is **`skeleton`** (not `main`). Branches are `v1-m<N>/<topic>`, tags `v0.1.0-m<N>`. Use plain `mv` for files git doesn't track yet.
+- Yash is keeping `tools/archcheck` as it is. Solve archcheck findings in the code, not the tool.
+- The eight principles (`CONTRIBUTING.md` §1) apply to every change: robustness, modularity, DRY, separation of concerns, SOTA updates, decoupling, a test for each scenario, notes for future readers.
 
 ---
 
-## 1. Milestones (numbers as in BUILD_README §7)
+## 1. Milestones
 
 | # | Stage | Milestone | Status |
 |---|---|---|---|
-| 0 | Ground | Skeleton, CI, ledger access | Done, except LocalNet: not running yet |
-| 1 | Building blocks | `lg-core`: amounts, Canton v3 message, signatures | **Done**, `v0.1.0-m1` |
-| 2 | Building blocks | `lg-rail` + testkit: `Rail`, `LedgerError`, retries, `FakeRail` | **Done**, `v0.1.0-m2` |
-| 3 | Building blocks | `lg-canton`: participant client, errors, token cache | **Merged**; tag after LNT-01 runs on LocalNet |
-| 4 | Building blocks | `lg-store`: schema, invariants, repositories | **Done**, `v0.1.0-m4` |
-| 5 | Building blocks | Agent API: what the model sees, the HTTP API, request signatures | **Done**, `v0.1.0-m5` |
-| 6 | Authority | Onboarding: API keys, a Canton party only the organisation's key controls, the signing route | **Code delivered** (§2.2); LNT-02 needs LocalNet |
-| 7 | Authority | Agent registration and revocation, deposits (D75): prepare, sign, execute | Needs LocalNet + C8's DAR uploaded |
-| 8 | Money path | Admission (A2): implements `AgentApi::submit_payment` | Large, high risk |
-| 9 | Money path | Drain, reconcile, confirmations; `Rail::submit` for Canton | Largest, highest risk; LocalNet |
-| 10 | Agent and proof | Python SDK: `pay()`, `payment_status()`, `agent init`, `org …` | Must pass `tests/golden/*` |
-| 11 | Agent and proof | Testbed on DevNet + decisions export | Needs C8's Keycloak and ledger rights |
-| 12–16 | Second rail | Arc | Parked until v0.1 is done |
+| 0 | Ground | Skeleton, CI, ledger access | Skeleton and CI done. LocalNet not running. |
+| 1 | Building blocks | `lg-core`: amounts, Canton v3 message, signatures, golden vectors | **Done.** 34 tests, 22 scenarios, C8's golden vectors pass. Tagged `v0.1.0-m1`. |
+| 2 | Building blocks | `lg-rail` + `lg-canton` | **In progress.** Part A (`lg-rail`) and part B (`FakeRail`, conformance suite) are written; testing isn't finished on Yash's machine (§2.1). Part C (`lg-canton`) not started. |
+| 3 | Building blocks | `lg-store`: migration + invariants | Not started. Needs wallet-backend migrations `0050`, `0051`, `0052`, `0039`, `0029`, `0011`, plus `transaction_log.py`. |
+| 4 | Authority | Onboarding: sign-up, API key, party allocation | Not started. `onboarding.py` already read (§6). |
+| 5 | Authority | Agent registration and revocation | Not started. DAR in hand; revoke is owner-only on-ledger (§5). |
+| 6 | Money path | Admission (A2) | Not started. |
+| 7 | Money path | Drain + reconcile + confirmations | Not started. `drain.py` already read (§6). |
+| 8 | Agent and proof | Python SDK | Not started. |
+| 9 | Agent and proof | Testbed + `decisions` export | Not started. Needs DevNet access. |
+| 10–14 | Second rail | Arc | Parked until v0.1 is done (BUILD_README §7.3). |
 
 ---
 
-## 2. Next
+## 2. Next: finish milestone 2
 
-### 2.1 Milestone 6, step 1: the organisation API contract (spec only) — written 9 Nov
+### 2.1 First: finish testing the rails crate (parts A and B)
 
-Done on `v1-m6/org-contract`: 19 planned routes with 31 worked examples, both ways in,
-roles, signing requests that carry their content (ADR 0006, D66–D73), `spec_check`
-API-12 and API-13, milestone 6's scenarios as `pending`. What was weighed:
+State of Yash's machine on 2 Nov:
+- `lg-core` (34 tests) and `lg-rail` (17 tests) pass. `cargo deny check` passes. Tokio is pinned to 1.53.3.
+- `tests/testkit/tests/fake_rail.rs` is **empty**. Copy in the downloaded file whose first line is `//! FakeRail passes the conformance suite`.
+- `docs/scenarios.md` is still the milestone 1 version. Place the new one (it contains `LER-01`).
+- Several files lost their final newline in transfer. `cargo fmt --all` fixes them.
+- **archcheck fails** with `lg-testkit enables lg-core/signer in a normal dependency`. Since archcheck stays as it is, the fix agreed in principle is: **rewrite the testkit to sign with `k256` directly**, so it doesn't need `lg-core`'s `signer` feature. That touches three files: `tests/testkit/Cargo.toml`, `src/fake_rail.rs`, `src/conformance.rs`. Waiting for Yash's go.
 
-As milestone 5 began: agree the contract before any code. `spec/api.openapi.json` already
-sketches the organisation's routes for milestones 6 and 7, but for software (the CLI)
-only: every route takes the organisation's API key. The website must fit too (D1 still
-holds: no UI is built until the money path works, but its API is agreed now). Decide,
-with a proposed answer for each:
+Then:
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features          # expect 65: 34 lg-core, 17 lg-rail, 14 testkit
+python3 tools/scenarios_check.py               # expect 48 scenarios
+python3 tools/archcheck/archcheck.py           # clean once the testkit rewrite lands
+cargo deny check
+```
+Commit, open a pull request into `skeleton`.
 
-- **People signing in:** a session for a person (`memberships` has email and role),
-  separate from the API key, which stays for software.
-- **Where the organisation's signing key lives:** the CLI or the org's key service in
-  v0.1; in a browser, a WebCrypto Ed25519 key that can't be exported. The backend never
-  sees it (rule 5); `/v1/signing-requests/{id}` takes a signature wherever it was made.
-- **Read routes for a dashboard:** lists of agents, payments and decisions; the budget's
-  rolling day; the allowlist.
-- **Still open in the spec (`x-open`):** the deposit preapproval (with C8) and the CLI's
-  shape (`liquidgate org …`).
+### 2.2 Then: part C, `lg-canton` (the network half)
 
-Output: planned routes with worked cases in the spec, `spec_check` green, milestone 6's
-scenarios added as `pending`. Branch `v1-m6/org-contract`.
-
-### 2.2 Milestone 6: the code — delivered 9 Nov (ADR 0007)
-
-Narrowed (D74–D80): admin command instead of sign-up; deposits to milestone 7;
-allocation inline, finished on the next read. Built: `lg_core::org_key`,
-`lg_rail::Authority`, `lg_canton::CantonAuthority`, migration 0003 and four
-repositories, `lg_engine::{keys, organisation_api, onboarding, admin}`, four routes,
-`lg-runtime`, `liquid-gate-api` (serve, admin). Left: the first build and test run;
-LNT-02 on LocalNet (it also settles RAW vs CONCAT for the signature); then close.
-
-As first planned:
-
-Builds the routes marked `"x-milestone": 6`: sign-up (invite), API keys (HMAC + pepper),
-`POST /v1/rail-accounts` (a Canton external party; `onboarding.py` was read on 2 Nov;
-allocation runs as a job, `lg-store::jobs`), and the signing route (D53), on
-`lg-store::submissions` (the prepare guard, the write-ahead, the byte match: D59, D60).
-Also the job runner in `lg-worker` and the wiring in `lg-runtime`. Built and tested on
-Postgres and a mock participant (L1, L3); LocalNet only for the live step (L4).
-
-### 2.3 Dated
-
-- On or after 9 Nov: `lg-core` to `k256` 0.14, drop the RUSTSEC-2026-0387 ignore in
-  `deny.toml` (ADR 0002); `tests/testkit/src/agent_key.rs` moves with it.
+- **Decision needed first:** generate Canton's API types from `openapi.yaml` (in wallet-backend at `common/services/ledger/openapi.yaml`, 7,318 lines; would go to `third_party/canton/` with a `VERSION`), or hand-write the dozen types we use.
+- **Port** `ledger_api_base_client.py`:
+  - The retry loop goes through `lg_rail::with_retries`; production sleep is a random wait between zero and the ceiling.
+  - Default timeout 20 s. Submit timeouts: connect 5 s, read 120 s, write 30 s, pool 5 s.
+  - 404 becomes not-found, before any short-circuit.
+- **Map Canton errors onto `LedgerError`.** From `error.py`:
+  - Timeouts and 5xx are unknown.
+  - Canton `UNAVAILABLE` is unknown and not retried.
+  - `FAILED_PRECONDITION` with `SEQUENCER_BACKPRESSURE`, `SEQUENCER_OVERLOADED`, `NOT_SEQUENCED_TIMEOUT` or `MEDIATOR_SAYS_TX_TIMED_OUT` is rejected, kind **Busy**.
+  - `CONTRACT_NOT_FOUND` is rejected, kind StaleContract.
+  - 400, 403, 404, 409 and 422 are rejected (drain's `definitive_rejection`).
+  - `DUPLICATE_COMMAND` is **unknown**, kind Duplicate.
+- **Token cache**, ported from `auth_headers_manager.py`: refresh 30 s before expiry, one refresher at a time, `invalidate()`.
+- **Improvements over wallet-backend:**
+  - Trust Canton's `definiteAnswer` and `errorCategory` when they're present.
+  - On 401, invalidate the token and retry once.
+- **Tests:** port every behaviour in `test_ledger_api_base_client.py` (about 30) as test level L3 against a mock participant.
+- **`Rail` for Canton:**
+  - `delegation()` reads the ACS, as `signed_batch/ledger.py` does: match user and provider; if several match, take the newest nonce.
+  - `submit()` builds the `TransferWithFee_ExecuteSignedGrouped` payload, as `signed_batch_gtwf.py` does: `actAs` provider only; `readAs` provider plus senders; disclose the `TransferWithFee` contract.
+  - The conformance suite runs on LocalNet later (L4).
 
 ---
 
@@ -146,81 +89,123 @@ Postgres and a mock participant (L1, L3); LocalNet only for the live step (L4).
 
 | Date | What |
 |---|---|
-| 28 Oct – 3 Nov | Milestones 1–3 (see the 3 Nov handover in git history) |
-| 4 Nov | Milestone 4, first half (PR #5): baseline migration (22 tables, every §4 invariant as a constraint or trigger, Postgres 18); `sqlx`; database errors in four outcomes; local Postgres in Docker, also used by CI; typed ids; amounts across the database in one place; budget holds and intents; testkit builders (`db::world`) |
-| 4–6 Nov | Milestone 5 (PR #6, `v0.1.0-m5`): the model's two tools, 18 reasons, the HTTP spec (4 built routes, 11 worked cases, 8 planned organisation routes), `spec_check`; `lg-core::payment` and `lg-core::request_v1` with golden vectors; the `AgentApi` port; `lg-api` routes tested against a fake engine |
-| 6 Nov | Milestone 4, card A (PR #7): migration 0002 (decisions by payment id); `reservations.rs`; `decisions.rs`; budget refusals as `lg_core::Reason` |
-| 6–7 Nov | Milestone 4, cards B–D (PR #8, `v0.1.0-m4`). **B:** `jobs.rs` (once per request, one worker at a time, retries, reclaim), `submissions.rs` (ported from `transaction_log.py`: the prepare guard, the write-ahead, a confirmation that beats the submit answer, reconcile's lookup, history by chain), `lease.rs`; 8 scenarios. **C:** the 20 database rules each broken by name in `l1_invariants.rs`; HLD-05, a property test of the daily limit. **D:** `docs/BUILD_README.md` in the repo (milestones renumbered, §4 as built), ADRs 0004–0005, `CONTRIBUTING.md`, crate READMEs, root README, this file |
-
-Counts on 7 Nov: 150 tests pass, 1 ignored (LNT-01); 137 scenarios, none pending; 36
-saved queries in `crates/lg-store/.sqlx`; migrations 0001 and 0002.
+| 28 Oct | Build README updated for Arc (rails, the seam built into v0.1, Stage 6) |
+| 29 Oct | Eight principles; directory layout v2 |
+| 31 Oct | Skeleton scaffolded (`scaffold.sh`); CI, archcheck, scenarios check, cargo-deny, Dependabot, ADRs |
+| 31 Oct–2 Nov | Milestone 1: `lg-core`. Two message mismatches fixed against C8's golden vectors (fees are a list; the memo may be empty). Merged and tagged `v0.1.0-m1`. |
+| 2 Nov | C8's DAR read and pinned in `third_party/c8/` (answers in §5) |
+| 2 Nov | wallet-backend's ledger and drain code reviewed (§6) |
+| 2 Nov | Milestone 2, parts A and B written: `lg-rail` (`error.rs`, `retry.rs`, `rail.rs`), `FakeRail`, conformance suite. They passed on Claude's side: 65 tests, 48 scenarios. Two deliberately broken rails were caught by the suite. |
+| 2 Nov | One-page Daml model summary for Yash's boss (`daml_model_onepager.tex`); wallet package map in §7 |
 
 ---
 
-## 4. Decisions (index)
+## 4. Decisions
 
-D1–D33: the 3 Nov handover (git history) and ADRs 0001–0003. **D34–D65: ADR 0005**;
-**D66–D73: ADR 0006**; **D74–D80: ADR 0007**:
-
-| # | In short |
+| # | Decision |
 |---|---|
-| D34–D44 | Storage: `sqlx` 0.8.6; Postgres 18 and UUIDv7; submissions split from their log; budget holds without totals; reservations follow intents; intents point; triggers for state and append-only; composite keys; amounts as text; migrations never change; testkit as a dev-dependency |
-| D45–D47 | Process: Dependabot's cooldown instead of the local age check (ADR 0004 superseded); CI on PRs and `skeleton`; milestone 5 inserted |
-| D48–D58 | Agent API: the SDK's payment id is the idempotency key; two tools, five statuses; 18 reasons; HTTP codes; the spec as JSON with worked cases; organisation routes and the one signing route; `lg/request/v1`; `lg-api` decides nothing; savepoints; a new id for a re-signed payment; decisions by payment id |
-| D59 | A submission is prepared once; a failed one stays failed; a retry is a new submission |
-| D60 | The write-ahead and the byte match are one move into `preflight` |
-| D61 | A late or repeated step changes nothing and says where the submission is |
-| D62 | Leases share out work; job moves are fenced by owner and attempt |
-| D63 | Reclaiming a job counts an attempt; the last one fails as `lease_expired` |
-| D64 | JSON as text, durations as milliseconds on the database's clock |
-| D65 | A job's request hash covers its organisation |
-| D74–D80 | **ADR 0007**, milestone 6 built narrow: operators make organisations and keys (admin command); one signature in milestone 6 (the topology), deposits in 7; allocation inline, finished on the next read; `lg_rail::Authority`; API keys `lg_live_`/`lg_test_` + 64 hex under a versioned pepper; `ed25519-dalek` 2.2; migrations at start-up |
-| D66–D73 | **ADR 0006**, the organisation's API: two ways in (API key, a person's token); owners and members, easy to stop; a signing request carries its content and is never signed as a bare hash; only the signature is posted; the key stays with the organisation, not in a browser in v0.1; two signatures to open a Canton account (topology, deposits); `x-examples` on planned routes; read routes by milestone |
-
-Open: Rust 1.91.1 vs newer (sqlx 0.9 needs 1.94); per-agent allowlists; how a fee in
-another instrument is held; Arc account-nonce reuse after a definite rejection; a body
-on `AgentRequest`; logging in `lg-api`.
-
----
-
-## 5. What C8's DAR answered
-
-Unchanged since 3 Nov: revoke is the user's (owner-only, on-ledger); execute checks nonce,
-expiry, signature, memo = reason, fee legs; a grouped batch is all-or-nothing; the
-instrument allowlist check is commented out in `validateInput` (admission must enforce
-instruments; ask C8); v119-0.0.2 exists, unreviewed.
+| D1 | Canton first. No UI until the money path works. Everything tested on simulation first. |
+| D2–D5 | Amounts are integer base units, never negative, at most 10^38−1. Over-precision is judged by value. Signatures are produced low-s; high-s is accepted. Only the memo, the last field, may contain `\|`. |
+| D6 | `fees` is a list `admin:id:amount`, comma-joined, empty when there are none (confirmed by the Daml). |
+| D7–D8 | `SigningScheme` uses associated types. `k256` for secp256k1. |
+| D10–D13 | The eight principles; layout v2; edition 2024; branch and tag conventions. |
+| D14 | Ids are 1–255 bytes. Memo is 0–1024 bytes in the format; admission requires one. |
+| D15 | Agent signing exists only behind `lg-core`'s `signer` feature or in tests. A secret must be exactly 32 bytes. |
+| D16 | ADR 0002: stay on `k256` 0.13 with a time-boxed advisory ignore. **On or after 9 Nov 2026, move to 0.14 and drop the ignore.** |
+| D17–D19 | Instrument ids can't contain `:` or `,`. At most 16 fees, one per instrument. |
+| D20 | `LedgerError` has exactly two outcomes. **Busy** is a rejection: nothing was committed, so retrying is safe. **Duplicate** is unknown: never treated as a rejection. |
+| D21 | Retry policy ported from wallet-backend: 3 attempts; ceiling min(10 s, 0.5 s × 2^n) with full jitter; 409 retried only on opt-in; Unavailable never; writes without deduplication never repeat an unknown outcome. |
+| D22 | `Rail` has two methods: `delegation()` and `submit()`. Onboarding and registration stay in each rail crate. |
+| D23 | `Batch`: 1–50 legs (50 is provisional), one organisation, no repeated intent, consecutive nonces per registration. |
+| D24 | The conformance suite lives in `lg-testkit` behind a `Harness` trait. `FakeRail` models C8's rules and supports fault injection. |
+| D25 | 14-day rule pins: `tokio` 1.53.3, `rustix` 1.1.5. |
+| Open | Rust 1.99.1 (current stable, released 15 Oct 2026) vs the pinned 1.91.1. Generated vs hand-written Canton types. Local ledger: Splice LocalNet proposed. |
 
 ---
 
-## 6. Blockers and open items
+## 5. What C8's DAR answered (`transfer-with-fee` v119-0.0.1, package `d3b94754…`, Daml SDK 3.4.10)
+
+- **Revoke:** `SignedTransferDelegation_Revoke`, controller **user**, consuming. The owner revokes alone, on-ledger.
+- **Execute:** controller **provider**. It checks the nonce, then expiry against ledger time, then the secp256k1 signature over `canonicalIntentMessage`. The memo must equal the transfer's `reason` metadata. Fee legs must sum exactly to the signed fee per instrument, with no unsigned instrument charged and no duplicates. Then it recreates the delegation with `nonce + 1`.
+- **Batch:** `TransferWithFee_ExecuteSignedGrouped`, controller provider. Any failed check aborts the whole batch.
+- **Other ledger refusals:** "Sender cannot be receiver"; amounts and fee legs must be positive.
+- **Instrument allowlist:** the check is **commented out** in `validateInput`. Admission must enforce instruments itself. Ask C8.
+- **Newer release:** v119-0.0.2 (`f19b7529`) exists and hasn't been reviewed.
+
+---
+
+## 6. wallet-backend: files already read, and what they settle
+
+| File | What it settles |
+|---|---|
+| `signed_batch/intent.py`, `tests/unit/test_signed_batch_intent.py` | The canonical message, plus the golden vectors (now in `tests/golden/canton_v3/vectors.json`) |
+| `ledger/error.py` | Error kinds and `can_retry`; the Canton `JsCantonError` body (`code`, `cause`, `definiteAnswer`, `errorCategory`) |
+| `ledger/ledger_api_base_client.py`, `tests/unit/test_ledger_api_base_client.py` | Retry loop and defaults (0.5 s, 10 s, `retry=True` means 3 attempts, `False` means 1); about 30 behaviours to port |
+| `util/retry.py` | `loop_backoff`: ceiling min(max, base × 2^attempt), wait random in [0, ceiling] |
+| `idp/auth_headers_manager.py` | Token cache: 30 s skew, a lock, `invalidate()` |
+| `ledger/ledger_api/client.py` | Prepare (assert allowed, then record), execute (record the offset bound, write "submitted preflight", execute with retry, record), validator submit-and-wait (no retry) |
+| `ledger/ledger_api/onboarding.py` | Party allocation: 5 attempts, 2 s base, retry on 409; if the party is visible, count it as success |
+| `signed_batch/ledger.py` | Reading a delegation's state from the ACS |
+| `ledger/tx_types/transfer/signed_batch_gtwf.py` | The grouped-batch payload |
+| `signed_batch/drain.py` | Definite rejection is 400/403/404/409/422; reconcile is transaction log first, then nonce; legs are rebound to the current delegation contract |
+
+Known weaknesses we improve on:
+- It drops a whole batch when one leg fails (we requeue and split).
+- It treats 401 as unknown.
+- It never checks the prepared-transaction hash before the organisation signs (organisation signatures should verify what they sign).
+- It accepts any EC key, not only secp256k1.
+
+---
+
+## 7. The wallet's Daml model (DevNet config, 2 Nov)
+
+- **Standard objects (Splice token standard):** `Holding`, `TransferInstruction` and `Allocation` interfaces. Transfer and allocation factories come from each registry at runtime.
+- **Issuers:** Splice Amulet (`a5b05549`), Utility Registry `TransferRule` (`a236e8e2`, `ed73d5b9`).
+- **C8 delegations:**
+  - `SignedTransferDelegation` (`d3b94754`)
+  - `TransferAcceptDelegation` (`b60478a7`)
+  - `TransferWithdrawDelegation` (`0152d476`)
+  - `AllocationWithdrawDelegation` (`c7e2aec9`)
+  - `SplitDelegation` (`7fc7b984`)
+  - `RewardCollectionDelegation` (`e511b2d2`)
+  - `SwapExpiryDelegation` (`6a84e5a4`)
+- **C8 contracts:**
+  - `TransferWithFee`, in v116-0.0.1 (`4b94ba86`), v116-0.0.2 (`6fffde8e`) and v119-0.0.1 (`d3b94754`)
+  - `SwapTrade` (`6a84e5a4`, `76bae991`, `d9011623`)
+  - `BatchSplitUtility`
+  - Reward plumbing: `FeaturedAppRight`, `BatchedMarkersProxy`
+- **Source seen:** only `d3b94754`. The others are described by name and by how wallet-backend uses them.
+- **Deliverable:** `daml_model_onepager.tex`, one page, bullets, in Yash's LaTeX format. Not compiled on Claude's side, so check that it stays on one page.
+
+---
+
+## 8. Blockers and open items
 
 | Item | Blocks | Owner |
 |---|---|---|
-| LocalNet running (Docker + Splice quickstart, Canton 3.4.x) | Tag `v0.1.0-m3`; milestone 6's live step; milestones 7, 9 | Yash |
-| Deposits: does C8's `TransferPreapproval` expire, and does C8's validator renew it? cETH deposits (C8's auto-accept) in v0.1? | 6 | Yash → C8 |
-| Ledger rights for our user on C8's participant | 6, 7, 9 on DevNet | C8 |
-| What changed in v119-0.0.2; is the instrument allowlist meant to be off? | 7, 9 | Yash → C8 |
-| Keycloak access to C8's participant | 11 | C8 |
-| `k256` 0.14, on or after 9 Nov | ADR 0002 | Claude |
+| Testkit rewrite (archcheck) and finishing the tests (§2.1) | Merging milestone 2 parts A and B | Yash says go → Claude |
+| Generated vs hand-written Canton types | Milestone 2 part C | Yash |
+| LocalNet running (Docker + Splice LocalNet; upload C8's DAR) | 0 (ledger part), 4, 5, 7 live, L4 conformance | Yash |
+| `k256` 0.14 upgrade, on or after 9 Nov | Clearing ADR 0002 | Claude |
+| Rust 1.99.1 decision | — | Yash |
+| Migrations and `transaction_log.py` from wallet-backend | 3 | Yash |
+| Keycloak access to C8's participant | 9 (DevNet) only | C8 |
+| What changed in v119-0.0.2; is the allowlist meant to be off? | 5, 7 | Yash → C8 |
+| `liquid_gate_technical_design.tex` (never uploaded) | — | Yash |
 
 ---
 
-## 7. Repo map (7 Nov)
+## 9. Repo map (2 Nov)
 
 ```
-Cargo.toml, rust-toolchain.toml, deny.toml   workspace (edition 2024, Rust 1.91.1)
-.github/workflows/ci.yml   rust (fmt, clippy, tests with Postgres, SQLX_OFFLINE), architecture (archcheck, scenarios, spec), deny
-crates/lg-core/            amount, canton_v3, scheme, payment (ids, statuses, reasons), request_v1
-crates/lg-rail/            Rail, LedgerError, retry
-crates/lg-canton/          participant client, errors, HTTP, Keycloak tokens
-crates/lg-store/           migrations/{0001_baseline,0002_decisions_by_payment_id}.sql, .sqlx/ (36), src/{lib,error,ids,units,lease,budgets,intents,reservations,decisions,jobs,submissions}.rs, tests/{l1_invariants,l1_money,l1_jobs_submissions}.rs
-crates/lg-engine/          agent_api.rs (the AgentApi port)
-crates/lg-api/             src/{lib,dto,routes}.rs, tests/l0_agent_routes.rs
-crates/lg-{canton-api,worker,runtime}, apps/{api,worker}   placeholders
-tests/testkit/             agent_key, fake_rail, conformance, db (World builders)
-tests/golden/              canton_v3/ (C8's vectors, Python interop), lg_request_v1/
-spec/                      agent-tools.json, reasons.json, api.openapi.json, README.md
-tools/                     archcheck/, scenarios_check.py, spec_check.py, crate_age_check.py (retired, ADR 0004), interop/
-dev/                       compose.yml (Postgres 18 on 127.0.0.1:55432), local.env, README.md
-docs/                      BUILD_README.md, architecture.md, scenarios.md (153), adr/0000–0007
+Cargo.toml, rust-toolchain.toml, deny.toml   workspace (edition 2024, Rust 1.91.1), deps, lints, supply-chain checks
+.github/workflows/ci.yml, dependabot.yml     fmt, clippy, tests, Python interop, archcheck, scenarios, cargo-deny
+crates/lg-core/        DONE: amount.rs, scheme.rs, canton_v3/{mod,fields,keys,signer}.rs, 4 test files, sign_v3 example
+crates/lg-rail/        WRITTEN: error.rs, retry.rs, rail.rs, lib.rs
+tests/testkit/         WRITTEN: src/{fake_rail,conformance,lib}.rs, tests/fake_rail.rs
+crates/lg-{canton,canton-api,store,engine,api,worker,runtime}, apps/{api,worker}, tests/scenarios   placeholders with READMEs
+tests/golden/canton_v3/  vectors.json (C8's), python_interop.json
+third_party/c8/        the v119-0.0.1 DAR + VERSION
+docs/                  BUILD_README.md, architecture.md, scenarios.md, adr/0000–0002
+tools/                 archcheck/, scenarios_check.py, interop/python_reference.py
 ```

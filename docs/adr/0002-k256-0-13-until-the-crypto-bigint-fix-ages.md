@@ -1,6 +1,6 @@
 # 0002 — Stay on k256 0.13 until the crypto-bigint fix has aged
 
-- **Status:** accepted (time-boxed: review on or after 2026-11-09)
+- **Status:** accepted (time-boxed: review after milestone 8, before DevNet; ADR 0008, D83)
 - **Date:** 2026-10-31
 - **Deciders:** Claude (proposed), Yash (to confirm)
 

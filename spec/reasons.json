@@ -1,6 +1,6 @@
 {
-  "about": "Every reason a payment is refused or fails (milestone 5). The one home for the codes: the backend sends them, the decisions table records them, the SDK shows the message to the model, and tools/spec_check.py plus a test in each crate that emits them keep everyone to this list. outcomes: refused (at pay time, nothing happened) or failed (accepted, then cancelled; no money moved). sdk_retries: the SDK fixes it itself (re-signs, refetches the fee) and the model sees the message only if that fails. Codes match the database's reason pattern: ^[a-z_]{1,64}$.",
-  "version": "1",
+  "about": "Every reason a payment is refused or fails (milestones 5 and 8). The one home for the codes: the backend sends them, the decisions table records them, the SDK shows the message to the model, and tools/spec_check.py plus a test in each crate that emits them keep everyone to this list. outcomes: refused (at pay time, nothing happened) or failed (accepted, then cancelled; no money moved). sdk_retries: the SDK fixes it itself (re-signs, refetches the fee) and the model sees the message only if that fails. Codes match the database's reason pattern: ^[a-z_]{1,64}$.",
+  "version": "2",
   "reasons": [
     {
       "code": "receiver_not_allowed",
@@ -57,6 +57,12 @@
       "message": "You made the same payment (receiver, amount and memo) a few minutes ago, so nothing was paid this time. Check the earlier one with payment_status. If you really mean to pay twice, say why in the memo."
     },
     {
+      "code": "too_many_pending",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "You have too many payments still waiting to be sent, so nothing was paid. Check them with payment_status, and pay again once some have settled."
+    },
+    {
       "code": "insufficient_funds",
       "outcomes": ["refused", "failed"],
       "sdk_retries": false,
@@ -79,6 +85,12 @@
       "outcomes": ["refused", "failed"],
       "sdk_retries": true,
       "message": "This payment was not sent in time and was cancelled, so nothing was paid. You can pay again."
+    },
+    {
+      "code": "expiry_too_long",
+      "outcomes": ["refused"],
+      "sdk_retries": false,
+      "message": "This payment was set to stay valid for longer than your organisation allows, so nothing was paid. Do not retry; tell a person."
     },
     {
       "code": "earlier_payment_failed",
