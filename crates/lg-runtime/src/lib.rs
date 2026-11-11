@@ -4,7 +4,8 @@
 //! `lg-arc`). It holds no business rule.
 //!
 //! - [`config`]: [`Config`], from the environment.
-//! - [`organisation_engine`]: the organisation's use cases over Postgres and Canton.
+//! - [`engines`]: what the API serves, over one database: the organisation's use cases
+//!   (over Canton) and the agent's (admission, milestone 8).
 //! - [`admin`]: the operators' commands (D74).
 
 pub mod config;
@@ -13,6 +14,7 @@ mod tokens;
 use lg_canton::{CantonAuthority, Client, ClientCredentials, HttpTransport, JitterSleeper};
 use lg_canton::{StaticToken, Timeouts, TokenCache};
 use lg_engine::admin::AdminError;
+use lg_engine::admission::Admission;
 use lg_engine::onboarding::Onboarding;
 use lg_store::PgPool;
 use thiserror::Error;
@@ -27,6 +29,10 @@ pub type CantonRail = CantonAuthority<HttpTransport, Tokens, JitterSleeper>;
 
 /// The organisation's use cases as production wires them.
 pub type OrganisationEngine = Onboarding<CantonRail>;
+
+/// The agent's use cases as production wires them: admission over the database, with
+/// the fee quote from the settings.
+pub type AgentEngine = Admission;
 
 /// Why the program can't start or a command can't run.
 #[derive(Debug, Error)]
@@ -88,20 +94,19 @@ pub fn canton(config: &CantonConfig) -> Result<CantonRail, RuntimeError> {
     Ok(CantonAuthority::new(client, config.synchronizer.clone()))
 }
 
-/// The organisation's use cases over the database and Canton, as the API serves them.
-pub async fn organisation_engine(config: &Config) -> Result<OrganisationEngine, RuntimeError> {
+/// What the API serves, over one database: the organisation's use cases over Canton,
+/// and the agent's, admission.
+pub async fn engines(config: &Config) -> Result<(OrganisationEngine, AgentEngine), RuntimeError> {
     let canton_config = config
         .canton
         .as_ref()
         .ok_or(ConfigError::Missing("CANTON_PARTICIPANT_URL"))?;
     let rail = canton(canton_config)?;
     let pool = database(config).await?;
-    Ok(Onboarding::new(
-        pool,
-        rail,
-        config.pepper.clone(),
-        config.onboarding.clone(),
-    ))
+    let agent = Admission::new(pool.clone(), config.canton_fees.clone());
+    let organisation =
+        Onboarding::new(pool, rail, config.pepper.clone(), config.onboarding.clone());
+    Ok((organisation, agent))
 }
 
 /// The operators' commands (D74), each on its own connection to the database.

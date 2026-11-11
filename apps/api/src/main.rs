@@ -1,5 +1,5 @@
-//! The API server: lg-runtime plus lg-api. Milestone 6 serves the organisation's routes
-//! and `/healthz`; the agent's routes join with admission (milestone 8).
+//! The API server: lg-runtime plus lg-api. It serves the agent's routes (admission,
+//! milestone 8), the organisation's (milestone 6) and `/healthz`, over one database.
 //!
 //! ```text
 //! liquid-gate-api [serve]
@@ -45,10 +45,10 @@ async fn main() -> ExitCode {
 }
 
 async fn serve(config: &Config) -> Result<(), String> {
-    let engine = lg_runtime::organisation_engine(config)
+    let (organisation, agent) = lg_runtime::engines(config)
         .await
         .map_err(|e| e.to_string())?;
-    let app = lg_api::organisation_router(engine).merge(lg_api::health_router());
+    let app = lg_api::app(organisation, agent);
     let listener = tokio::net::TcpListener::bind(&config.listen)
         .await
         .map_err(|e| format!("can't listen on {}: {e}", config.listen))?;

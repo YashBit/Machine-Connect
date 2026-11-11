@@ -1,6 +1,6 @@
 # 0008 — Milestone 8: admission (D81–D98)
 
-- **Status:** proposed
+- **Status:** accepted (with milestone 8, PR #13)
 - **Date:** 2026-11-10
 - **Deciders:** Yash (the order, the five cards, C8's questions held back), Claude (the
   admission rules, proposed)

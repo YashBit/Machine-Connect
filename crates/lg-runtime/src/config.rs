@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use lg_engine::agent_api::FeeLeg;
 use lg_engine::keys::Pepper;
 use lg_engine::onboarding::Settings;
 use thiserror::Error;
@@ -34,6 +35,9 @@ pub struct Config {
     /// The participant, if this process talks to Canton (`CANTON_PARTICIPANT_URL`).
     /// The admin commands don't.
     pub canton: Option<CantonConfig>,
+    /// The fee legs every Canton payment must sign now (`LG_CANTON_FEES`): the quote
+    /// `GET /v1/fees` answers and admission checks (ADR 0008, D93). None by default.
+    pub canton_fees: Vec<FeeLeg>,
 }
 
 /// How to reach the Canton participant.
@@ -124,14 +128,55 @@ impl Config {
             }
         };
 
+        let canton_fees = match get("LG_CANTON_FEES") {
+            Some(text) => fee_legs(&text)?,
+            None => Vec::new(),
+        };
+
         Ok(Config {
             database_url: required("DATABASE_URL")?,
             listen: get("LG_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".to_owned()),
             pepper,
             onboarding,
             canton,
+            canton_fees,
         })
     }
+}
+
+/// Reads `LG_CANTON_FEES`: legs joined by `,`, each `admin:id:amount`, the form a signed
+/// fee renders in (`DSO::1220abcd:Amulet:0.1`). A party id holds `:` but no `,`, and an
+/// instrument id holds neither (D17), so each leg splits from the right. At most one leg
+/// per instrument. The amount is checked against the instrument's decimals when a payment
+/// is admitted, since only the database knows them.
+fn fee_legs(text: &str) -> Result<Vec<FeeLeg>, ConfigError> {
+    let invalid = |why: &str| ConfigError::Invalid("LG_CANTON_FEES", why.to_owned());
+    let mut legs: Vec<FeeLeg> = Vec::new();
+    for leg in text.split(',').map(str::trim) {
+        let mut parts = leg.rsplitn(3, ':');
+        let (Some(amount), Some(id), Some(admin)) = (parts.next(), parts.next(), parts.next())
+        else {
+            return Err(invalid("each leg is admin:id:amount"));
+        };
+        let amount_ok = !amount.is_empty()
+            && amount.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            && amount.bytes().filter(|b| *b == b'.').count() <= 1;
+        if admin.is_empty() || id.is_empty() || !amount_ok {
+            return Err(invalid("each leg is admin:id:amount, the amount a decimal"));
+        }
+        if legs
+            .iter()
+            .any(|known| known.instrument_admin == admin && known.instrument_id == id)
+        {
+            return Err(invalid("one leg per instrument"));
+        }
+        legs.push(FeeLeg {
+            instrument_admin: admin.to_owned(),
+            instrument_id: id.to_owned(),
+            amount: amount.to_owned(),
+        });
+    }
+    Ok(legs)
 }
 
 #[cfg(test)]
@@ -148,6 +193,53 @@ mod tests {
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect();
         Config::from_lookup(|name| env.get(name).cloned())
+    }
+
+    #[test]
+    fn run_01_the_fee_quote_comes_from_lg_canton_fees_and_none_is_no_fee() {
+        let base = [
+            ("DATABASE_URL", "postgres://lg@localhost/lg"),
+            ("LG_API_KEY_PEPPER", PEPPER),
+        ];
+        assert!(config(&base).unwrap().canton_fees.is_empty());
+
+        let mut two = base.to_vec();
+        two.push((
+            "LG_CANTON_FEES",
+            "DSO::1220dso:Amulet:0.1, DSO::1220dso:cETH:0.001",
+        ));
+        let legs = config(&two).unwrap().canton_fees;
+        assert_eq!(
+            legs,
+            vec![
+                FeeLeg {
+                    instrument_admin: "DSO::1220dso".to_owned(),
+                    instrument_id: "Amulet".to_owned(),
+                    amount: "0.1".to_owned(),
+                },
+                FeeLeg {
+                    instrument_admin: "DSO::1220dso".to_owned(),
+                    instrument_id: "cETH".to_owned(),
+                    amount: "0.001".to_owned(),
+                },
+            ]
+        );
+
+        for bad in [
+            "Amulet:0.1",
+            "DSO::1220dso:Amulet:",
+            "DSO::1220dso:Amulet:1.2.3",
+            "DSO::1220dso:Amulet:-1",
+            "DSO::1220dso:Amulet:0.1,DSO::1220dso:Amulet:0.2",
+            "DSO::1220dso:Amulet:0.1,",
+        ] {
+            let mut env = base.to_vec();
+            env.push(("LG_CANTON_FEES", bad));
+            assert!(
+                matches!(config(&env), Err(ConfigError::Invalid("LG_CANTON_FEES", _))),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

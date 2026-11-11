@@ -20,6 +20,7 @@
 //!   [`signing_requests`] (what only the organisation can sign, and its signature).
 //! - [`admission`]: what admission reads, and the lock on the agent's delegation that makes
 //!   its payments go one at a time (milestone 8, ADR 0008).
+//! - [`request_nonces`]: an agent's request nonce, spent once while its timestamp is fresh.
 //! - [`lease`]: who holds a job or a submission, and until when, by the database's
 //!   clock.
 //!
@@ -44,6 +45,7 @@ pub mod jobs;
 pub mod lease;
 pub mod organisations;
 pub mod rail_accounts;
+pub mod request_nonces;
 pub mod reservations;
 pub mod signing_requests;
 pub mod submissions;

@@ -86,6 +86,8 @@ pub struct PaymentRecord {
     pub amount: Option<Amount>,
     /// The memo, when admitted.
     pub memo: Option<String>,
+    /// The payment instrument's decimals, when admitted: to show the amount as text.
+    pub decimals: Option<u8>,
 }
 
 /// Finds the payment `agent` made under `idempotency_key`, or `None` if Liquid Gate has
@@ -101,10 +103,12 @@ pub async fn find_payment(
                   i.drop_reason AS "drop_reason?",
                   r.address AS "receiver?",
                   i.amount::text AS "amount?",
-                  i.memo AS "memo?"
+                  i.memo AS "memo?",
+                  n.decimals AS "decimals?"
            FROM decisions d
            LEFT JOIN intents i ON i.id = d.intent_id
            LEFT JOIN receivers r ON r.id = i.receiver_id
+           LEFT JOIN instruments n ON n.id = i.instrument_id
            WHERE d.agent_id = $1 AND d.idempotency_key = $2"#,
         agent.0,
         idempotency_key,
@@ -121,6 +125,14 @@ pub async fn find_payment(
         receiver: row.receiver,
         amount: row.amount.as_deref().map(units::from_db).transpose()?,
         memo: row.memo,
+        decimals: row
+            .decimals
+            .map(|decimals| {
+                u8::try_from(decimals).map_err(|_| {
+                    StoreError::Other(format!("instrument decimals {decimals} out of range"))
+                })
+            })
+            .transpose()?,
     }))
 }
 

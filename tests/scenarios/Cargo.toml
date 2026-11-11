@@ -6,5 +6,20 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+# Everything here is for tests (tools/archcheck/rules.toml: dev_allow). Milestone 8 adds
+# the first: the API as `serve` runs it, over a real database (RUN-02, FEE-02).
+[dev-dependencies]
+lg-api.workspace = true
+lg-core.workspace = true
+lg-engine.workspace = true
+lg-store.workspace = true
+lg-testkit.workspace = true
+axum.workspace = true
+http-body-util.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tower.workspace = true
+
 [lints]
 workspace = true

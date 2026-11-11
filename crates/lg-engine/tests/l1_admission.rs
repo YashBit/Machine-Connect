@@ -1,4 +1,4 @@
-//! L1: admission (milestone 8, ADR 0008) against a real Postgres 18. Each test gets a
+//! L1: admission and payment status (milestone 8, ADR 0008) against a real Postgres 18. Each test gets a
 //! fresh database (`#[sqlx::test]`) holding the key scenario's research firm
 //! (`lg_testkit::db::world`): an active agent with a CC budget of 50 per payment and 500
 //! per rolling day, and one approved vendor. Its delegation's key is swapped for a test
@@ -16,10 +16,15 @@ use lg_core::canton_v3::{
     ExpiryMicros, Instrument, InstrumentId as LedgerInstrumentId, Memo, Nonce, PartyId,
     PaymentFields, RegistrationId, SignedFee, SignedFees, canonical_message,
 };
+use lg_core::request_v1::{self, RequestFields};
 use lg_core::{Amount, Decimals, PaymentId, PaymentStatus, PositiveAmount, Reason};
 use lg_engine::admission::Admission;
-use lg_engine::agent_api::{CantonPayment, EngineError, FeeLeg, PaymentAnswer, SubmittedPayment};
-use lg_store::{PgPool, Uuid};
+use lg_engine::agent_api::{
+    AgentRequest, CantonPayment, EngineError, FeeLeg, PaymentAnswer, PaymentDetails,
+    SubmittedPayment,
+};
+use lg_store::ids::IntentId;
+use lg_store::{PgPool, Uuid, intents};
 use lg_testkit::TestAgentKey;
 use lg_testkit::db::{self, World, cc};
 
@@ -27,11 +32,34 @@ const DSO: &str = "DSO::1220dso";
 const PROVIDER: &str = "c8-validator::1220c8";
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_NONCE: AtomicU64 = AtomicU64::new(1);
 
 /// A fresh payment id, as the SDK makes one.
 fn new_id() -> PaymentId {
     let n = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     PaymentId::parse(&format!("pay_{}", Uuid::from_u128(u128::from(n)))).unwrap()
+}
+
+/// A fresh request nonce, as the SDK makes one.
+fn new_nonce() -> String {
+    format!("nonce-{:016}", NEXT_NONCE.fetch_add(1, Ordering::SeqCst))
+}
+
+/// What `payment_id` looks like to the firm's agent now, asked with a fresh request.
+async fn status(firm: &Firm, admission: &Admission, payment_id: &PaymentId) -> PaymentAnswer {
+    let request = firm.ask(&firm.key, payment_id, now_seconds(), &new_nonce());
+    admission
+        .payment_status(request, payment_id.clone())
+        .await
+        .unwrap()
+}
+
+/// Seconds since the epoch, now.
+fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
 }
 
 /// Microseconds since the epoch, `minutes` from now.
@@ -182,6 +210,42 @@ impl Firm {
     /// Signed by the agent, under a fresh payment id.
     fn sign(&self, payment: CantonPayment) -> SubmittedPayment {
         sign_as(&self.key, payment, new_id())
+    }
+
+    /// `GET /v1/payments/{payment_id}` as the SDK signs it (`lg/request/v1`), by `key`.
+    fn ask(
+        &self,
+        key: &TestAgentKey,
+        payment_id: &PaymentId,
+        timestamp: u64,
+        nonce: &str,
+    ) -> AgentRequest {
+        let path = format!("/v1/payments/{}", payment_id.as_str());
+        let fields =
+            RequestFields::new(&self.registration_id, timestamp, nonce, "GET", &path, b"").unwrap();
+        AgentRequest {
+            registration_id: self.registration_id.clone(),
+            timestamp,
+            nonce: nonce.to_owned(),
+            signature: key
+                .sign(request_v1::canonical_message(&fields).as_bytes())
+                .to_der_hex(),
+            method: "GET".to_owned(),
+            path,
+        }
+    }
+
+    /// The intent admitted under `payment_id`.
+    async fn intent(&self, payment_id: &PaymentId) -> IntentId {
+        let id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM intents WHERE agent_id = $1 AND idempotency_key = $2",
+        )
+        .bind(self.world.agent.0)
+        .bind(payment_id.as_str())
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        IntentId(id)
     }
 
     /// The agent's rows in `table`, one of this file's literals.
@@ -635,4 +699,158 @@ async fn adm_16_the_key_scenarios_budget_holds_end_to_end(pool: PgPool) {
         Ok(refused(Reason::AgentRevoked, Some(10)))
     );
     assert_eq!(firm.held(firm.world.budget.0).await, cc(500));
+}
+
+#[sqlx::test(migrator = "lg_store::MIGRATOR")]
+async fn sts_01_a_status_request_must_be_the_agents_own_fresh_and_used_once(pool: PgPool) {
+    let firm = Firm::new(&pool).await;
+    let admission = firm.admission(Vec::new());
+    let paid = firm.sign(firm.payment("10", 0, "invoice 1"));
+    let id = paid.payment_id.clone();
+    assert_eq!(admission.submit_payment(paid).await, Ok(admitted(1)));
+    let now = now_seconds();
+
+    // Unauthenticated: another key, a registration id nobody has, ten minutes stale or
+    // ahead, a nonce too short to sign.
+    let stranger = TestAgentKey::from_index(99);
+    let mut unknown = firm.ask(&firm.key, &id, now, "nonce-unknown-0001");
+    unknown.registration_id = "no-such-registration".to_owned();
+    let mut short_nonce = firm.ask(&firm.key, &id, now, "nonce-short-00001");
+    short_nonce.nonce = "short".to_owned();
+    for request in [
+        firm.ask(&stranger, &id, now, "nonce-stranger-0001"),
+        unknown,
+        firm.ask(&firm.key, &id, now - 600, "nonce-stale-00001"),
+        firm.ask(&firm.key, &id, now + 600, "nonce-future-0001"),
+        short_nonce,
+    ] {
+        assert_eq!(
+            admission.payment_status(request, id.clone()).await,
+            Err(EngineError::Unauthenticated)
+        );
+    }
+    // None of them spent a nonce: the stranger's works for the agent, once.
+    let mine = firm.ask(&firm.key, &id, now, "nonce-stranger-0001");
+    let answer = admission
+        .payment_status(mine.clone(), id.clone())
+        .await
+        .unwrap();
+    assert_eq!(answer.status, PaymentStatus::Pending);
+    assert_eq!(
+        admission.payment_status(mine, id.clone()).await,
+        Err(EngineError::Unauthenticated)
+    );
+
+    // A revoked agent may still ask.
+    sqlx::query("UPDATE agents SET status = 'revoked', revoked_at = now() WHERE id = $1")
+        .bind(firm.world.agent.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let after = firm.ask(&firm.key, &id, now_seconds(), "nonce-revoked-0001");
+    assert_eq!(
+        admission.payment_status(after, id).await.unwrap().status,
+        PaymentStatus::Pending
+    );
+    assert_eq!(firm.count("request_nonces").await, 2);
+}
+
+#[sqlx::test(migrator = "lg_store::MIGRATOR")]
+async fn sts_02_an_agent_sees_its_own_payments_as_they_stand(pool: PgPool) {
+    let firm = Firm::new(&pool).await;
+    let admission = firm.admission(Vec::new());
+    let known =
+        |state: PaymentStatus, reason: Option<Reason>, amount: &str, memo: &str| PaymentAnswer {
+            status: state,
+            reason,
+            next_nonce: None,
+            details: Some(PaymentDetails {
+                receiver: firm.vendor.clone(),
+                amount: amount.to_owned(),
+                memo: memo.to_owned(),
+            }),
+        };
+
+    // Refused: the reason.
+    let mut to_a_stranger = firm.payment("10", 0, "invoice 0");
+    to_a_stranger.receiver = "vendor-d::1220dd".to_owned();
+    let refused_one = firm.sign(to_a_stranger);
+    let refused_id = refused_one.payment_id.clone();
+    admission.submit_payment(refused_one).await.unwrap();
+    assert_eq!(
+        status(&firm, &admission, &refused_id).await,
+        refused(Reason::ReceiverNotAllowed, None)
+    );
+
+    // Pending, then still pending while draining, then settled.
+    let first = firm.sign(firm.payment("10", 0, "invoice 1"));
+    let first_id = first.payment_id.clone();
+    assert_eq!(admission.submit_payment(first).await, Ok(admitted(1)));
+    let pending = known(PaymentStatus::Pending, None, "10", "invoice 1");
+    assert_eq!(status(&firm, &admission, &first_id).await, pending);
+    let batch = db::batch(&pool, &firm.world).await;
+    let intent = firm.intent(&first_id).await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        intents::take_into_batch(&mut conn, batch, &[intent])
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(status(&firm, &admission, &first_id).await, pending);
+    assert_eq!(
+        intents::mark_executed(&mut conn, batch, &[intent])
+            .await
+            .unwrap(),
+        1
+    );
+    // The drain moves the ledger nonce on as a payment executes (milestone 9); by hand here.
+    sqlx::query("UPDATE delegations SET ledger_nonce = 1 WHERE id = $1")
+        .bind(firm.world.delegation.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        status(&firm, &admission, &first_id).await,
+        known(PaymentStatus::Settled, None, "10", "invoice 1")
+    );
+
+    // Dropped: failed, with the reason.
+    let second = firm.sign(firm.payment("12", 1, "invoice 2"));
+    let second_id = second.payment_id.clone();
+    assert_eq!(admission.submit_payment(second).await, Ok(admitted(2)));
+    let dropped = firm.intent(&second_id).await;
+    assert_eq!(
+        intents::drop_intents(&mut conn, &[dropped], "expired")
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        status(&firm, &admission, &second_id).await,
+        known(
+            PaymentStatus::Failed,
+            Some(Reason::Expired),
+            "12",
+            "invoice 2"
+        )
+    );
+
+    // Never seen, and another agent's payment: not received.
+    let other_firm = Firm::new(&pool).await;
+    let theirs = other_firm.sign(other_firm.payment("10", 0, "their invoice"));
+    let their_id = theirs.payment_id.clone();
+    assert_eq!(
+        other_firm
+            .admission(Vec::new())
+            .submit_payment(theirs)
+            .await,
+        Ok(admitted(1))
+    );
+    for id in [new_id(), their_id] {
+        assert_eq!(
+            status(&firm, &admission, &id).await,
+            refused(Reason::NotReceived, None)
+        );
+    }
 }

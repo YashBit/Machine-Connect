@@ -16,7 +16,8 @@
 //! 6. **The decision**, in the same transaction as the intent. Commit.
 //!
 //! No network call happens inside the transaction (rule 2): admission reads only the
-//! database. The holdings (step 14) arrive with milestone 9 (D84).
+//! database. The holdings (step 14) arrive with milestone 9 (D84). `payment_status`, the
+//! fee quote and the `AgentApi` implementation are in [`super::status`].
 
 use lg_core::canton_v3::{
     AgentPublicKey, AgentSignature, CantonV3, ExpiryMicros, Instrument,
@@ -37,12 +38,12 @@ use super::checks::{
 use crate::agent_api::{EngineError, FeeLeg, PaymentAnswer, PaymentDetails, SubmittedPayment};
 
 /// The one rail in v0.1.
-const CANTON: &str = "canton";
+pub(super) const CANTON: &str = "canton";
 
 /// Admission over the database, with the fee quote from settings (D93).
 pub struct Admission {
-    pool: PgPool,
-    quote: Vec<FeeLeg>,
+    pub(super) pool: PgPool,
+    pub(super) quote: Vec<FeeLeg>,
 }
 
 /// A signed payment read and authenticated (D86).
@@ -51,8 +52,6 @@ struct Authenticated {
     fields: PaymentFields,
     /// The payment's instrument.
     instrument: InstrumentId,
-    /// The payment instrument's decimals, to render amounts back.
-    decimals: Decimals,
     /// The signed fees, in signed order.
     fees: Vec<Fee>,
     /// The signature, as hex of its DER form.
@@ -271,7 +270,6 @@ impl Admission {
             delegation,
             fields,
             instrument,
-            decimals,
             fees,
             signature_hex: signature.to_der_hex(),
         })
@@ -447,16 +445,13 @@ impl Admission {
             .await
             .map_err(store)?
             .ok_or_else(|| internal("a decision that can't be found"))?;
-        answer_from(&record, payment.decimals)
+        answer_from(&record)
     }
 }
 
-/// What the store knows about a payment, as the agent is told it. Shared with
-/// `payment_status` (card D).
-pub(crate) fn answer_from(
-    record: &PaymentRecord,
-    decimals: Decimals,
-) -> Result<PaymentAnswer, EngineError> {
+/// What the store knows about a payment, as the agent is told it: for a repeat here, and
+/// for `payment_status`.
+pub(super) fn answer_from(record: &PaymentRecord) -> Result<PaymentAnswer, EngineError> {
     if let Some(reason) = record.refused {
         return Ok(refused(reason, None));
     }
@@ -466,12 +461,21 @@ pub(crate) fn answer_from(
         Some("dropped") => (PaymentStatus::Failed, record.drop_reason),
         other => return Err(internal(format!("an admitted payment in state {other:?}"))),
     };
-    let details = match (&record.receiver, record.amount, &record.memo) {
-        (Some(receiver), Some(amount), Some(memo)) => Some(PaymentDetails {
-            receiver: receiver.clone(),
-            amount: amount.to_plain_string(decimals),
-            memo: memo.clone(),
-        }),
+    let details = match (
+        &record.receiver,
+        record.amount,
+        &record.memo,
+        record.decimals,
+    ) {
+        (Some(receiver), Some(amount), Some(memo), Some(decimals)) => {
+            let decimals = Decimals::new(decimals)
+                .map_err(|error| internal(format!("instrument decimals: {error}")))?;
+            Some(PaymentDetails {
+                receiver: receiver.clone(),
+                amount: amount.to_plain_string(decimals),
+                memo: memo.clone(),
+            })
+        }
         _ => None,
     };
     Ok(PaymentAnswer {
@@ -600,7 +604,7 @@ fn request_json(submitted: &SubmittedPayment, signature_hex: &str) -> String {
     .to_string()
 }
 
-fn refused(reason: Reason, next_nonce: Option<u64>) -> PaymentAnswer {
+pub(super) fn refused(reason: Reason, next_nonce: Option<u64>) -> PaymentAnswer {
     PaymentAnswer {
         status: PaymentStatus::Refused,
         reason: Some(reason),
@@ -614,11 +618,11 @@ fn invalid<E>(_: E) -> Stop {
     Stop::Refuse(Reason::InvalidRequest)
 }
 
-fn internal(detail: impl Into<String>) -> EngineError {
+pub(super) fn internal(detail: impl Into<String>) -> EngineError {
     EngineError::Internal(detail.into())
 }
 
-fn store(error: StoreError) -> EngineError {
+pub(super) fn store(error: StoreError) -> EngineError {
     match error {
         StoreError::Unavailable(detail) | StoreError::Retry(detail) => {
             EngineError::Unavailable(detail)
@@ -627,6 +631,6 @@ fn store(error: StoreError) -> EngineError {
     }
 }
 
-fn db<E: Into<StoreError>>(error: E) -> EngineError {
+pub(super) fn db<E: Into<StoreError>>(error: E) -> EngineError {
     store(error.into())
 }
