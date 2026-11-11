@@ -1,20 +1,20 @@
 # Liquid Gate — Progress (handover)
 
 > **Next chat: before anything else, ask Yash for the repo zip** and wait for it. Do not
-> write code from memory or from this file alone. Milestone 8 works on the branch
-> `v1-m8/admission`; Yash makes the zip with:
+> write code from memory or from this file alone. Yash makes the zip from the branch
+> being worked on (milestone 10: `v1-m10/sdk`, made from `skeleton`):
 >
 > ```bash
-> cd "$(git rev-parse --show-toplevel)" && git switch v1-m8/admission \
+> cd "$(git rev-parse --show-toplevel)" && git switch v1-m10/sdk \
 > && git archive --format=zip -o ~/liquid-gate.zip HEAD
 > ```
 >
 > The BUILD_README is in the repo (`docs/BUILD_README.md`). Read §0 first: it says how
 > Yash wants to work.
 
-**Last updated:** 10 Nov 2026 · **Phase:** v0.1, Canton · **Now:** milestone 8
-(admission): cards A–C committed (PR #13, draft), card D delivered: the last card ·
-**Next:** close milestone 8 (§2.1), then the `k256` card
+**Last updated:** 11 Nov 2026 · **Phase:** v0.1, Canton · **Done:** milestone 8
+(`v0.1.0-m8`, `5e05a4d`) · **Now:** the `k256` card, delivered on `v1-m1/k256-0-14` ·
+**Next:** milestone 10, the Python SDK (§2.1)
 
 ---
 
@@ -45,7 +45,7 @@
   Take files from commit `457cac2896cadfe743d931edcb2e726dbc54999b` with `git archive`,
   so local changes there never leak in. Port first, then improve; say what was ported
   and what changed.
-- **C8 (changed 10 Nov, D82):** questions for C8 are collected in §6 and sent in one
+- **C8 (D82):** questions for C8 are collected in §6 and sent in one
   message once we've done all we can without them.
 - Git: default branch `skeleton`; branches `v1-m<N>/<topic>`; tags `v0.1.0-m<N>`;
   Conventional Commits. CI runs on pull requests and pushes to `skeleton` only, so open a
@@ -92,8 +92,8 @@ LocalNet runs, in parallel. Then the questions go to C8, and 7, 9 and 11 follow.
 
 | Needs | Milestones |
 |---|---|
-| Nothing: done | 1, 2, 4, 5 (tagged); 0, except LocalNet |
-| Nothing: can do now | 8 (cards A–D), 10, the `k256` card |
+| Nothing: done | 1, 2, 4, 5, 8 (tagged); 0, except LocalNet |
+| Nothing: can do now | 10; the `k256` card (delivered) |
 | Only LocalNet (ours, not C8) | Tags of 3 and 6 (code merged); 7 can be built and tested there with the DAR we hold |
 | C8's answer on who submits payments | 9 (and the holdings, ADM-17..18) |
 | C8's participant and Keycloak | 11 |
@@ -107,57 +107,38 @@ LocalNet runs, in parallel. Then the questions go to C8, and 7, 9 and 11 follow.
 | 4 | `lg-store`: schema, invariants, repositories | **Done**, `v0.1.0-m4` |
 | 5 | Agent API: what the model sees, the HTTP API, request signatures | **Done**, `v0.1.0-m5` |
 | 6 | Onboarding: API keys, a Canton party only the organisation's key controls, the signing route | **Merged** (PR #11, `0d79d97`); tag after LNT-02 on LocalNet |
-| 8 | Admission (A2): implements `AgentApi` | **Cards A–D done** (§2.1): PR #13 to mark ready, merge, tag `v0.1.0-m8` |
-| 10 | Python SDK: `pay()`, `payment_status()`, `agent init`, `org …` | After 8 and the `k256` card. No ledger needed |
+| 8 | Admission (A2): implements `AgentApi`; `serve` answers the agent's routes | **Done**, `v0.1.0-m8` (PR #13, `5e05a4d`) |
+| 10 | Python SDK: `pay()`, `payment_status()`, `agent init`, `org …` | **Next** (§2.1). No ledger needed |
 | 7 | Agents and deposits: prepare, sign, execute (D75) | After C8 answers; earlier on LocalNet if it runs first (§2.3) |
 | 9 | Drain, reconcile, confirmations; the holdings (ADM-17..18). Marking intents executed must move `delegations.ledger_nonce` on in the same transaction (admission's next nonce relies on it, D90) | After C8 says who submits payments |
 | 11 | Testbed on DevNet + decisions export; the agent's payments list (D85) | Needs C8's Keycloak and ledger rights. **v0.1 done** |
 | 12–16 | Second rail: Arc | Parked until v0.1 is done (v0.2) |
 
-**Left for v0.1:** five milestones (7, 8, 9, 10, 11), plus two tags that need only LocalNet
+**Left for v0.1:** four milestones (7, 9, 10, 11), plus two tags that need only LocalNet
 (3, 6). Then five for v0.2 (12–16).
 
 ---
 
 ## 2. Next
 
-### 2.1 Milestone 8: admission (ADR 0008), branch `v1-m8/admission`
+### 2.1 Milestone 10: the Python SDK (next)
 
-**To close it:** CI green on PR #13, mark it ready, merge with a merge commit, tag
-`v0.1.0-m8` on `skeleton`.
+On its own branch (`v1-m10/sdk`) once the `k256` card merges. Card A first, as in
+milestone 8: an ADR (the Python library that signs, how keys and receivers are kept, the
+retry and re-sign rules), the scenarios, then the code cards. What it must do (BUILD_README
+§2 "SDK", §3.3): the model's two tools, `pay()` and `payment_status()` (`spec/agent-tools.json`);
+signing inside the SDK, never in the model's context; receivers (rail + address) from its
+own config, never from Liquid Gate; the fee from `GET /v1/fees` before every payment; a
+payment id as idempotency key; re-signing on `wrong_nonce`, `fee_changed` and `expired`;
+`lg/request/v1` for status. Golden vectors: `tests/golden/canton_v3/`,
+`tests/golden/lg_request_v1/` (the same bytes as Rust). SGN-05 (the organisation signing
+from the SDK's `org` command) is this milestone's pending scenario.
 
-Implements `lg_engine::agent_api::AgentApi`. The rules are in ADR 0008 (D86–D98); every
-scenario is in `docs/scenarios.md`, and each card turns its own `active`. Four cards, so
-the milestone doesn't wait on C8 (D84).
+### 2.2 The `k256` card (ADR 0002): delivered 11 Nov, branch `v1-m1/k256-0-14`
 
-| Card | What | Scenarios | Status |
-|---|---|---|---|
-| A | ADR 0008; scenarios; reasons `expiry_too_long`, `too_many_pending`; 401 on `POST /v1/payments`; the payments list moved to 11 | — | Committed 10 Nov (`444a635`, PR #13) |
-| B | The checks: `lg_engine::admission::checks::decide`, a pure function over a `Snapshot` (steps 3–12 of D88) | ADM-04..12 | Committed 10 Nov (`27af872`) |
-| C | `lg_engine::admission::Admission::submit_payment` and `lg_store::admission` (the reads and the delegation lock): authenticate, lock, repeat, decide, intent, holds, decision | ADM-01..03, ADM-13..16 | Committed 10 Nov (`5175050`) |
-| D | `fee_quote` (`LG_CANTON_FEES`), `payment_status` (`lg/request/v1`, `lg_store::request_nonces`), `Admission` implements `AgentApi`, `lg_runtime::engines` and `lg_api::app`, so `serve` answers the agent's routes; the first `lg-scenarios` test | FEE-02, STS-01..02, RUN-02 | Delivered 10 Nov |
-| — | Holding reservations: moved to milestone 9 (D84) | ADM-17..18 | Pending |
-
-Ported from wallet-backend's `pool.py` (`wb-m8.zip`, read 10 Nov): `next_free_nonce`
-(D90), the idempotent resend and its race (D87), the cap of 20 (D91). The reservation
-files in the same zip are for the holdings, now in milestone 9. `pool.py` has no unit tests at
-that commit.
-
-### 2.2 The `k256` card (ADR 0002), after milestone 8 (D83)
-
-Branch `v1-m1/k256-0-14` exists. Right after milestone 8 merges, at the latest before
-milestone 11 (DevNet).
-
-- `lg-core`: `k256` 0.13 → 0.14; remove the RUSTSEC-2026-0387 ignore from `deny.toml`.
-- `ed25519-dalek` 2.2 → 3.0 in the same card (D79): both are on RustCrypto's newer line
-  (`sha2` 0.11, `signature` 3), so moving one alone doubles `sha2` and `signature`.
-  Check every new version's age on crates.io first (D45): `k256` 0.14.x and what it
-  pulls in (`ecdsa`, `elliptic-curve`, `crypto-bigint`, `sha2`, `signature`), and
-  `ed25519-dalek` 3.0 with `curve25519-dalek` and `ed25519`.
-- Follow the API changes in `lg-core/src/canton_v3/{keys,signer}.rs`, `lg-core/src/org_key.rs`,
-  `tests/testkit/src/{agent_key,org_key}.rs`. Golden vectors (MSG, SIG, OKY, REQ) must pass
-  unchanged: that is the proof the upgrade changed nothing.
-- ADR 0002 → status "done"; PROGRESS.
+`k256` 0.14.0 and `ed25519-dalek` 3.0.0; `crypto-bigint` 0.7.10, `ctutils` 0.4.6 and
+`const-oid` 0.10.2 pinned below the newest (14-day rule); the RUSTSEC-2026-0387 ignore
+removed; ADR 0002 done. Not a milestone: PR, merge, no tag.
 
 ### 2.3 The ledger track (waits for C8 and LocalNet)
 
@@ -182,12 +163,14 @@ milestone 11 (DevNet).
 | 6–7 Nov | Milestone 4, cards B–D (PR #8, `v0.1.0-m4`): jobs, submissions, the 20 database rules tested by name, the daily-limit property test, the docs batch |
 | 9 Nov | Milestone 6, the organisation's API contract (ADR 0006): 19 planned routes with worked examples, both ways in (API key, a person's token), roles, signing requests that carry their content; `spec_check` API-12, API-13 |
 | 9 Nov | Milestone 6, the code (ADR 0007; PR #11, `0d79d97`): `lg_core::org_key`; `lg_rail::Authority`; `lg_canton::CantonAuthority`; migration 0003; repositories for organisations, API keys, rail accounts, signing requests; `lg_engine::{keys, organisation_api, onboarding, admin}`; four organisation routes; `lg-runtime`; `liquid-gate-api` |
-| 10 Nov | Milestone 8, card D: `payment_status` and the fee quote; `Admission` is the agent's engine (`AgentApi`); `LG_CANTON_FEES`; `lg_runtime::engines` (one pool); `lg_api::app`; `serve` answers the agent's routes; `lg_store::request_nonces`; `find_payment` returns the instrument's decimals; `lg-scenarios`' first test; FEE-02, STS-01..02, RUN-02 active. ADR 0008 accepted |
-| 10 Nov | Milestone 8, card C: `Admission::submit_payment` (one transaction: authenticate writing nothing, the delegation's row lock, repeats, the checks, the intent, budget holds in id order, the decision); `lg_store::admission` (7 reads); ADM-01..03, ADM-13..16 active (8 L1 tests) |
-| 10 Nov | Milestone 8, card B: `lg_engine::admission::checks`: `decide` and `next_nonce` over a `Snapshot`, the order of D88 steps 3–12; ADM-04..12 active (10 tests) |
-| 10 Nov | Milestone 8, card A: ADR 0008 (D81–D98, proposed); 22 scenarios (ADM-01..18, FEE-02, STS-01..02, RUN-02), all pending; reasons `expiry_too_long` and `too_many_pending` (spec and `lg_core::Reason`); a 401 and its worked case on `POST /v1/payments`; the agent's payments list moved to milestone 11 |
+| 11 Nov | The `k256` card (ADR 0002 done): `k256` 0.14, `ed25519-dalek` 3.0, three pins, the advisory ignore removed |
+| 11 Nov | Milestone 8 merged (PR #13, `5e05a4d`), tag `v0.1.0-m8`. Cards: A `444a635`, B `27af872`, C `5175050`, D `1151517` |
+| 9–11 Nov | Milestone 8, card D: `payment_status` and the fee quote; `Admission` is the agent's engine (`AgentApi`); `LG_CANTON_FEES`; `lg_runtime::engines` (one pool); `lg_api::app`; `serve` answers the agent's routes; `lg_store::request_nonces`; `find_payment` returns the instrument's decimals; `lg-scenarios`' first test; FEE-02, STS-01..02, RUN-02 active. ADR 0008 accepted |
+| 9–11 Nov | Milestone 8, card C: `Admission::submit_payment` (one transaction: authenticate writing nothing, the delegation's row lock, repeats, the checks, the intent, budget holds in id order, the decision); `lg_store::admission` (7 reads); ADM-01..03, ADM-13..16 active (8 L1 tests) |
+| 9–11 Nov | Milestone 8, card B: `lg_engine::admission::checks`: `decide` and `next_nonce` over a `Snapshot`, the order of D88 steps 3–12; ADM-04..12 active (10 tests) |
+| 9–11 Nov | Milestone 8, card A: ADR 0008 (D81–D98, proposed); 22 scenarios (ADM-01..18, FEE-02, STS-01..02, RUN-02), all pending; reasons `expiry_too_long` and `too_many_pending` (spec and `lg_core::Reason`); a 401 and its worked case on `POST /v1/payments`; the agent's payments list moved to milestone 11 |
 
-Counts on 10 Nov: 200 tests with card D, 1 ignored (LNT-01); 175 scenarios, 5
+Counts on 11 Nov: 200 tests, 1 ignored (LNT-01); 175 scenarios, 5
 pending (ADM-17..18 in milestone 9, ACC-03 in 7, SGN-05 in 10, LNT-02 on LocalNet); 20 reasons; 24 HTTP cases, 15 planned routes; 61 saved queries in
 `crates/lg-store/.sqlx`; migrations 0001–0003; ADRs 0000–0008.
 
@@ -226,7 +209,7 @@ From wallet-backend (9 Nov): deposits are a `TransferPreapprovalProposal` signed
 the party, provider C8's validator, which accepts it; cETH needs C8's separate auto-accept
 contract (migration 0017).
 
-From Kate at C8 (10 Nov, Slack):
+From Kate at C8 (9–11 Nov, Slack):
 
 - **Instrument allowlist:** off on purpose; it is moving into C8's database as a setting.
   So the ledger will never check instruments: admission does (D94).
@@ -243,7 +226,7 @@ From Kate at C8 (10 Nov, Slack):
 ## 6. Blockers and open items
 
 **Questions for C8, held until we've done all we can without them (D82).** A draft reply
-to Kate covering 1–3 was written on 10 Nov.
+to Kate covering 1–3 was written this week.
 
 1. **Who submits payments?** (A) Our backend's ledger user on C8's participant acts as
    C8's validator party, reads as our parties, runs interactive submissions and allocates
@@ -266,7 +249,7 @@ to Kate covering 1–3 was written on 10 Nov.
 
 ---
 
-## 7. Repo map (10 Nov)
+## 7. Repo map (11 Nov)
 
 ```
 Cargo.toml, rust-toolchain.toml, deny.toml   workspace (edition 2024, Rust 1.91.1)
