@@ -44,7 +44,8 @@ failure classes, no floats, …) are in `docs/BUILD_README.md` §5. They apply t
 ## 4. Running the checks
 
 The same checks CI runs. Docker Desktop must be running for the database; the first time
-on a machine, follow `dev/README.md`.
+on a machine, follow `dev/README.md`, and make the SDK's environment once:
+`python3 -m venv sdk/python/.venv && sdk/python/.venv/bin/pip install -e 'sdk/python[test]'`.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)" \
@@ -55,6 +56,7 @@ cd "$(git rev-parse --show-toplevel)" \
 && python3 tools/scenarios_check.py \
 && python3 tools/spec_check.py \
 && python3 tools/archcheck/archcheck.py \
+&& sdk/python/.venv/bin/pytest -q sdk/python \
 && cargo deny check \
 && echo "ALL GREEN"
 ```

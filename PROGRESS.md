@@ -13,8 +13,9 @@
 > Yash wants to work.
 
 **Last updated:** 11 Nov 2026 · **Phase:** v0.1, Canton · **Done:** milestone 8
-(`v0.1.0-m8`, `5e05a4d`) · **Now:** the `k256` card, delivered on `v1-m1/k256-0-14` ·
-**Next:** milestone 10, the Python SDK (§2.1)
+(`v0.1.0-m8`), the `k256` card (PR #14, `efde1e8`) · **Now:** milestone 10, the Python SDK,
+delivered on `v1-m10/sdk` · **Next:** tag `v0.1.0-m10`; then send C8 the questions (§6):
+everything that needs no one else is done
 
 ---
 
@@ -27,7 +28,9 @@
   add `.txt` to code files (`.rs`, `.toml`, `.sql`): browsers don't save `.rs` downloads.
   Give one `cp` block that puts every file in place, dropping the `.txt`
   (`cp ~/Downloads/crates-lg-api-src-lib.rs.txt crates/lg-api/src/lib.rs && …`). For a
-  one-line fix, show the before and after and let Yash edit it.
+  one-line fix, show the before and after and let Yash edit it. **(11 Nov)** The browser
+  renames `.toml` downloads, so a `.toml` or a new folder comes in a zip holding the files
+  at their paths (`unzip -o ~/Downloads/NAME.zip -d .`), or as a before/after edit.
 - **Who runs what:** Yash runs every build, test and check, and pastes the output. Claude
   never compiles or runs the repo's code. It may run only Python checks on its own new
   files (`spec_check`, `scenarios_check`) and crates.io age lookups, and says so. Since it
@@ -64,9 +67,13 @@ cd "$(git rev-parse --show-toplevel)" \
 && python3 tools/scenarios_check.py \
 && python3 tools/spec_check.py \
 && python3 tools/archcheck/archcheck.py \
+&& sdk/python/.venv/bin/pytest -q sdk/python \
 && cargo deny check \
 && echo "ALL GREEN"
 ```
+
+The SDK's environment, once per machine:
+`python3 -m venv sdk/python/.venv && sdk/python/.venv/bin/pip install -e 'sdk/python[test]'`.
 
 After changing an `lg-store` query or a migration, first:
 `sqlx migrate run --source crates/lg-store/migrations && (cd crates/lg-store && cargo sqlx prepare)`,
@@ -93,7 +100,7 @@ LocalNet runs, in parallel. Then the questions go to C8, and 7, 9 and 11 follow.
 | Needs | Milestones |
 |---|---|
 | Nothing: done | 1, 2, 4, 5, 8 (tagged); 0, except LocalNet |
-| Nothing: can do now | 10; the `k256` card (delivered) |
+| Nothing: done | 10 (once tagged); the `k256` card (merged) |
 | Only LocalNet (ours, not C8) | Tags of 3 and 6 (code merged); 7 can be built and tested there with the DAR we hold |
 | C8's answer on who submits payments | 9 (and the holdings, ADM-17..18) |
 | C8's participant and Keycloak | 11 |
@@ -108,37 +115,35 @@ LocalNet runs, in parallel. Then the questions go to C8, and 7, 9 and 11 follow.
 | 5 | Agent API: what the model sees, the HTTP API, request signatures | **Done**, `v0.1.0-m5` |
 | 6 | Onboarding: API keys, a Canton party only the organisation's key controls, the signing route | **Merged** (PR #11, `0d79d97`); tag after LNT-02 on LocalNet |
 | 8 | Admission (A2): implements `AgentApi`; `serve` answers the agent's routes | **Done**, `v0.1.0-m8` (PR #13, `5e05a4d`) |
-| 10 | Python SDK: `pay()`, `payment_status()`, `agent init`, `org …` | **Next** (§2.1). No ledger needed |
-| 7 | Agents and deposits: prepare, sign, execute (D75) | After C8 answers; earlier on LocalNet if it runs first (§2.3) |
+| 10 | Python SDK: `pay()`, `payment_status()`, the model's tools, `agent init` | **Delivered** (§2.1): PR, merge, tag `v0.1.0-m10`. The organisation's `org` tool moved to 7 (D111) |
+| 7 | Agents and deposits: prepare, sign, execute (D75); the organisation's signing tool (SGN-05, D111); the SDK's config file | After C8 answers; earlier on LocalNet if it runs first (§2.3) |
 | 9 | Drain, reconcile, confirmations; the holdings (ADM-17..18). Marking intents executed must move `delegations.ledger_nonce` on in the same transaction (admission's next nonce relies on it, D90) | After C8 says who submits payments |
 | 11 | Testbed on DevNet + decisions export; the agent's payments list (D85) | Needs C8's Keycloak and ledger rights. **v0.1 done** |
 | 12–16 | Second rail: Arc | Parked until v0.1 is done (v0.2) |
 
-**Left for v0.1:** four milestones (7, 9, 10, 11), plus two tags that need only LocalNet
-(3, 6). Then five for v0.2 (12–16).
+**Left for v0.1:** three milestones (7, 9, 11), all needing C8 or LocalNet, plus two tags
+that need only LocalNet (3, 6). Then five for v0.2 (12–16).
 
 ---
 
 ## 2. Next
 
-### 2.1 Milestone 10: the Python SDK (next)
+### 2.1 Milestone 10: the Python SDK (ADR 0009), delivered 11 Nov, branch `v1-m10/sdk`
 
-On its own branch (`v1-m10/sdk`) once the `k256` card merges. Card A first, as in
-milestone 8: an ADR (the Python library that signs, how keys and receivers are kept, the
-retry and re-sign rules), the scenarios, then the code cards. What it must do (BUILD_README
-§2 "SDK", §3.3): the model's two tools, `pay()` and `payment_status()` (`spec/agent-tools.json`);
-signing inside the SDK, never in the model's context; receivers (rail + address) from its
-own config, never from Liquid Gate; the fee from `GET /v1/fees` before every payment; a
-payment id as idempotency key; re-signing on `wrong_nonce`, `fee_changed` and `expired`;
-`lg/request/v1` for status. Golden vectors: `tests/golden/canton_v3/`,
-`tests/golden/lg_request_v1/` (the same bytes as Rust). SGN-05 (the organisation signing
-from the SDK's `org` command) is this milestone's pending scenario.
+`sdk/python`: the package `liquidgate` (one dependency, `cryptography` 50.0.2). Signing
+(Canton v3, `lg/request/v1`, RFC 6979 low-s) passes the golden vectors from
+`tests/golden/`; `Agent.pay` and `Agent.payment_status` retry under the same id and
+re-sign what `sdk_retries` marks; `tool_definitions` and `call` for OpenAI/Ollama and
+Anthropic; `liquidgate agent init`. 44 tests (L0, and L3 against a stub of the agent
+routes that checks every signature). CI: a `sdk` job on Python 3.10 and 3.12, and a step
+proving Rust and Python sign the same bytes. The spec gained the 422 the status route
+already answers for a refused payment. **To close it:** PR, CI green, merge, tag
+`v0.1.0-m10`.
 
-### 2.2 The `k256` card (ADR 0002): delivered 11 Nov, branch `v1-m1/k256-0-14`
+### 2.2 Next: send C8 the questions (D82)
 
-`k256` 0.14.0 and `ed25519-dalek` 3.0.0; `crypto-bigint` 0.7.10, `ctutils` 0.4.6 and
-`const-oid` 0.10.2 pinned below the newest (14-day rule); the RUSTSEC-2026-0387 ignore
-removed; ADR 0002 done. Not a milestone: PR, merge, no tag.
+Everything that needs no one else is done (8, 10, `k256`). The questions in §6 go to Kate
+in one message. Then milestone 7 on LocalNet while C8 answers.
 
 ### 2.3 The ledger track (waits for C8 and LocalNet)
 
@@ -163,23 +168,24 @@ removed; ADR 0002 done. Not a milestone: PR, merge, no tag.
 | 6–7 Nov | Milestone 4, cards B–D (PR #8, `v0.1.0-m4`): jobs, submissions, the 20 database rules tested by name, the daily-limit property test, the docs batch |
 | 9 Nov | Milestone 6, the organisation's API contract (ADR 0006): 19 planned routes with worked examples, both ways in (API key, a person's token), roles, signing requests that carry their content; `spec_check` API-12, API-13 |
 | 9 Nov | Milestone 6, the code (ADR 0007; PR #11, `0d79d97`): `lg_core::org_key`; `lg_rail::Authority`; `lg_canton::CantonAuthority`; migration 0003; repositories for organisations, API keys, rail accounts, signing requests; `lg_engine::{keys, organisation_api, onboarding, admin}`; four organisation routes; `lg-runtime`; `liquid-gate-api` |
-| 11 Nov | The `k256` card (ADR 0002 done): `k256` 0.14, `ed25519-dalek` 3.0, three pins, the advisory ignore removed |
+| 11 Nov | Milestone 10, the Python SDK (ADR 0009, D99–D111): `liquidgate` signing, agent, tools, CLI; SDK-01..11 active (44 tests); CI `sdk` job and the same-bytes check; the 422 on `GET /v1/payments/{id}` in the spec |
+| 11 Nov | The `k256` card merged (PR #14, `efde1e8`). ADR 0002 done: `k256` 0.14, `ed25519-dalek` 3.0, three pins, the advisory ignore removed |
 | 11 Nov | Milestone 8 merged (PR #13, `5e05a4d`), tag `v0.1.0-m8`. Cards: A `444a635`, B `27af872`, C `5175050`, D `1151517` |
 | 9–11 Nov | Milestone 8, card D: `payment_status` and the fee quote; `Admission` is the agent's engine (`AgentApi`); `LG_CANTON_FEES`; `lg_runtime::engines` (one pool); `lg_api::app`; `serve` answers the agent's routes; `lg_store::request_nonces`; `find_payment` returns the instrument's decimals; `lg-scenarios`' first test; FEE-02, STS-01..02, RUN-02 active. ADR 0008 accepted |
 | 9–11 Nov | Milestone 8, card C: `Admission::submit_payment` (one transaction: authenticate writing nothing, the delegation's row lock, repeats, the checks, the intent, budget holds in id order, the decision); `lg_store::admission` (7 reads); ADM-01..03, ADM-13..16 active (8 L1 tests) |
 | 9–11 Nov | Milestone 8, card B: `lg_engine::admission::checks`: `decide` and `next_nonce` over a `Snapshot`, the order of D88 steps 3–12; ADM-04..12 active (10 tests) |
 | 9–11 Nov | Milestone 8, card A: ADR 0008 (D81–D98, proposed); 22 scenarios (ADM-01..18, FEE-02, STS-01..02, RUN-02), all pending; reasons `expiry_too_long` and `too_many_pending` (spec and `lg_core::Reason`); a 401 and its worked case on `POST /v1/payments`; the agent's payments list moved to milestone 11 |
 
-Counts on 11 Nov: 200 tests, 1 ignored (LNT-01); 175 scenarios, 5
-pending (ADM-17..18 in milestone 9, ACC-03 in 7, SGN-05 in 10, LNT-02 on LocalNet); 20 reasons; 24 HTTP cases, 15 planned routes; 61 saved queries in
-`crates/lg-store/.sqlx`; migrations 0001–0003; ADRs 0000–0008.
+Counts on 11 Nov: 200 Rust tests and 44 Python, 1 ignored (LNT-01); 186 scenarios, 5
+pending (ADM-17..18 in milestone 9, ACC-03 and SGN-05 in 7, LNT-02 on LocalNet); 20 reasons; 24 HTTP cases, 15 planned routes; 61 saved queries in
+`crates/lg-store/.sqlx`; migrations 0001–0003; ADRs 0000–0009.
 
 ---
 
 ## 4. Decisions (index)
 
 D1–D33: the 3 Nov handover (git history) and ADRs 0001–0003. **D34–D65: ADR 0005.
-D66–D73: ADR 0006. D74–D80: ADR 0007. D81–D98: ADR 0008.**
+D66–D73: ADR 0006. D74–D80: ADR 0007. D81–D98: ADR 0008. D99–D111: ADR 0009.**
 
 | # | In short |
 |---|---|
@@ -188,6 +194,7 @@ D66–D73: ADR 0006. D74–D80: ADR 0007. D81–D98: ADR 0008.**
 | D66–D73 | The organisation's API (ADR 0006) |
 | D74–D80 | Milestone 6 built narrow (ADR 0007) |
 | D81–D85 | Plan: what needs no one else first (8, `k256`, 10; tags of 3 and 6 when LocalNet runs); C8's questions batched; `k256` after 8; four cards, holdings to 9; the payments list to 11 |
+| D99–D111 | The SDK: pure Python with `cryptography`; RFC 6979 low-s, the golden vectors from `tests/golden/`; UUIDv7 payment ids first; retries under the same id; re-signs what `sdk_retries` marks; the next nonce from answers; 5-minute expiry; the config file is the organisation's; tools from bundled `spec/` copies; the model sees labels only; its mistakes refused locally; `agent init`; SGN-05 to milestone 7 |
 | D86–D98 | Admission: nothing recorded before authentication; one decision per payment id; the order of checks; one agent at a time (delegation lock, then budgets by id); the next nonce; at most 20 queued; expiry with 60 s margin and 30 s skew; fees from a setting, each held on its own instrument's budget; instruments checked here; duplicates; pure decision, limits in the store; `payment_status`; two new reasons |
 
 Open: Rust 1.91.1 vs newer (sqlx 0.9 needs 1.94); per-agent allowlists; Arc account-nonce
@@ -253,7 +260,7 @@ to Kate covering 1–3 was written this week.
 
 ```
 Cargo.toml, rust-toolchain.toml, deny.toml   workspace (edition 2024, Rust 1.91.1)
-.github/workflows/ci.yml   rust (fmt, clippy, tests with Postgres, SQLX_OFFLINE), architecture (archcheck, scenarios, spec), deny
+.github/workflows/ci.yml   rust (fmt, clippy, tests with Postgres, SQLX_OFFLINE, Rust and Python sign the same bytes), architecture (archcheck, scenarios, spec), sdk (Python 3.10 and 3.12), deny
 crates/lg-core/            amount, canton_v3, scheme, payment (20 reasons), request_v1, org_key
 crates/lg-rail/            Rail, Authority, LedgerError, retry
 crates/lg-canton/          participant client, errors, HTTP, Keycloak tokens, CantonAuthority
@@ -263,11 +270,12 @@ crates/lg-api/             routes (agent), organisation, dto, org_dto; tests/{l0
 crates/lg-runtime/         config (environment, LG_CANTON_FEES), tokens, engines, admin
 apps/api/                  liquid-gate-api: serve (agent and organisation routes, /healthz), admin commands
 tests/scenarios/           lg-scenarios: tests/l1_serve.rs (the API as serve runs it)
+sdk/python/                liquidgate: amounts, canton_v3, request_v1, keys, config, http, spec, agent, tools, cli; tests/ (44, stub_api.py)
 crates/lg-{canton-api,worker}, apps/worker   placeholders
 tests/testkit/             agent_key, org_key, fake_rail, fake_authority, conformance, db
 tests/golden/              canton_v3/, lg_request_v1/
 spec/                      agent-tools.json, reasons.json (20), api.openapi.json (built and planned routes), README.md
 tools/                     archcheck/, scenarios_check.py, spec_check.py, crate_age_check.py (retired), interop/
 dev/                       compose.yml (Postgres 18 on 127.0.0.1:55432), local.env, README.md (the API's settings)
-docs/                      BUILD_README.md, architecture.md, scenarios.md (175), adr/0000–0008
+docs/                      BUILD_README.md, architecture.md, scenarios.md (186), adr/0000–0009
 ```
