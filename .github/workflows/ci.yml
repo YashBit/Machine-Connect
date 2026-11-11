@@ -31,7 +31,7 @@ jobs:
           grep -E '^[A-Z_]+=' dev/local.env >> "$GITHUB_ENV"
       - name: Test
         run: cargo test --workspace --all-features
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: The Python SDK, with its pinned cryptography (sdk/python/pyproject.toml)
@@ -71,7 +71,7 @@ jobs:
         python: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: The Python SDK (SDK-01..11)
