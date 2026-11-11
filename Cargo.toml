@@ -25,7 +25,10 @@ lg-testkit = { path = "tests/testkit" }
 # at a version published at least 14 days earlier (CONTRIBUTING.md §5).
 
 # Milestone 1 (lg-core)
-k256 = { version = "0.13", features = ["ecdsa", "sha256", "pkcs8", "std"] }
+# k256 0.14.0 (8 Jul 2026), on RustCrypto's newer line (ecdsa 0.17, elliptic-curve 0.14,
+# signature 3, sha2 0.11) with ed25519-dalek 3.0 (D79). Pinned in Cargo.lock below the
+# newest: crypto-bigint 0.7.10, ctutils 0.4.6, const-oid 0.10.2 (14-day rule; ADR 0002).
+k256 = { version = "0.14", features = ["ecdsa", "sha256", "pkcs8", "std"] }
 hex = "0.4"
 thiserror = "2"
 
@@ -48,14 +51,15 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 serde = { version = "1", features = ["derive"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-# lg/request/v1 hashes the request body. Already locked through k256 and sqlx.
+# lg/request/v1 hashes the request body. 0.10, as sqlx locks it; k256 0.14 brings 0.11
+# beside it, a duplicate cargo deny only warns about.
 sha2 = "0.10"
 
-# Milestone 6 (onboarding). ed25519-dalek 2.2.0 (9 Jul 2025) checks the organisation's
-# signatures; it stays on the RustCrypto line k256 0.13 uses (sha2 0.10, signature 2.2),
-# so 3.0 waits for k256 0.14 (ADR 0007). hmac, getrandom and base64 are already locked
-# through k256, sqlx and reqwest.
-ed25519-dalek = { version = "2.2", default-features = false, features = ["std"] }
+# Milestone 6 (onboarding). ed25519-dalek 3.0.0 (6 Jul 2026) checks the organisation's
+# signatures, on the same RustCrypto line as k256 0.14 (D79). 3.0 has no `std` feature;
+# verifying and the testkit's signing need none of its features. hmac, getrandom and
+# base64 are already locked through sqlx and reqwest.
+ed25519-dalek = { version = "3.0", default-features = false }
 hmac = "0.12"
 getrandom = "0.2"
 base64 = "0.22"

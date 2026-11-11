@@ -67,10 +67,12 @@ impl AgentPublicKey {
             .unwrap_or_default()
     }
 
-    /// Checks a signature over `message` (SHA-256 inside). Accepts high-s.
+    /// Checks a signature over `message` (SHA-256 inside). Accepts high-s: `k256` verifies
+    /// only low-s, so a high-s signature is turned into its low-s twin first (D4).
     pub fn verify(&self, message: &[u8], signature: &AgentSignature) -> Result<(), VerifyError> {
-        let normalized = signature.0.normalize_s().unwrap_or(signature.0);
-        self.0.verify(message, &normalized).map_err(|_| VerifyError)
+        self.0
+            .verify(message, &signature.0.normalize_s())
+            .map_err(|_| VerifyError)
     }
 
     #[cfg(any(test, feature = "signer"))]
@@ -97,9 +99,10 @@ impl AgentSignature {
         hex::encode(self.0.to_der().as_bytes())
     }
 
-    /// True if `s` is in the lower half of the curve order (what our signer produces).
+    /// True if `s` is in the lower half of the curve order (what our signer produces):
+    /// normalising it changes nothing.
     pub fn is_low_s(&self) -> bool {
-        self.0.normalize_s().is_none()
+        self.0.normalize_s() == self.0
     }
 
     #[cfg(any(test, feature = "signer"))]

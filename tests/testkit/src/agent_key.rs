@@ -12,7 +12,6 @@ use std::fmt;
 
 use k256::ecdsa::signature::Signer;
 use k256::ecdsa::{Signature, SigningKey};
-use k256::elliptic_curve::sec1::ToEncodedPoint;
 use lg_core::canton_v3::{AgentPublicKey, AgentSignature};
 
 /// The DER header of a SubjectPublicKeyInfo holding an uncompressed secp256k1 point
@@ -43,7 +42,7 @@ impl TestAgentKey {
     /// The public key, read by `lg-core` exactly as it reads one from a registration
     /// (hex of a DER SubjectPublicKeyInfo).
     pub fn public_key(&self) -> AgentPublicKey {
-        let point = self.0.verifying_key().as_affine().to_encoded_point(false);
+        let point = self.0.verifying_key().to_sec1_point(false);
         let der = [SPKI_PREFIX.as_slice(), point.as_bytes()].concat();
         AgentPublicKey::from_der_hex(&hex::encode(der))
             .expect("lg-core reads a DER SubjectPublicKeyInfo")

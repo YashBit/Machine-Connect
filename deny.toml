@@ -6,10 +6,8 @@ all-features = true
 
 [advisories]
 yanked = "deny"
-# Every entry needs a reason and an ADR, and is reviewed on the date it names.
-ignore = [
-  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 timing leaks on secret integers. lg-core only verifies (public inputs); signing is tests/`signer`-only. Move to k256 0.14 after milestone 8, before DevNet. ADR 0002, ADR 0008 D83." },
-]
+# None now: RUSTSEC-2026-0387 left with k256 0.13 (ADR 0002, done 2026-11-11).
+ignore = []
 
 [licenses]
 allow = [
