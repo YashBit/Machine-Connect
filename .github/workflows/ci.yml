@@ -18,7 +18,7 @@ jobs:
       # crates/lg-store/.sqlx, not a live database (dev/README.md).
       SQLX_OFFLINE: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install
       - name: Format
@@ -53,7 +53,7 @@ jobs:
   architecture:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup toolchain install
       - name: Dependency rules (P6)
@@ -70,7 +70,7 @@ jobs:
         # The oldest Python the SDK supports, and the one CI uses elsewhere.
         python: ["3.10", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -82,5 +82,5 @@ jobs:
   deny:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
