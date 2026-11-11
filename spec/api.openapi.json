@@ -466,6 +466,16 @@
               }
             }
           },
+          "422": {
+            "description": "refused: the payment was not admitted; the reason says why (the same answer POST /v1/payments gave). No money moved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Liquid Gate has never seen this payment id: refused with not_received. Nothing was paid.",
             "content": {
@@ -544,6 +554,28 @@
                 "receiver": "vendor::1220bb",
                 "amount": "12.5",
                 "memo": "invoice 42"
+              }
+            }
+          },
+          {
+            "name": "refused when it was sent",
+            "request": {
+              "path_params": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b"
+              },
+              "headers": {
+                "lg-registration-id": "reg-1",
+                "lg-timestamp": "1900000000",
+                "lg-nonce": "n-1",
+                "lg-signature": "3044022001"
+              }
+            },
+            "response": {
+              "status": 422,
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "status": "refused",
+                "reason": "receiver_not_allowed"
               }
             }
           },

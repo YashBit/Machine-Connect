@@ -1,0 +1,30 @@
+# The Liquid Gate agent SDK (milestone 10, ADR 0009). Versions are pinned, each at
+# least 14 days old when chosen (ADR 0004): setuptools 84.2.1, cryptography 50.0.2,
+# pytest 9.2.0.
+
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "liquidgate"
+version = "0.1.0"
+description = "The Liquid Gate agent SDK: pay() and payment_status() for an LLM, signed inside the SDK."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["cryptography==50.0.2"]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0"]
+
+[project.scripts]
+liquidgate = "liquidgate.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+liquidgate = ["spec/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

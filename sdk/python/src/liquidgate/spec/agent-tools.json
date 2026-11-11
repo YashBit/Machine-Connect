@@ -1,0 +1,85 @@
+{
+  "about": "The two tools the model sees (milestone 5). The one home for their names, inputs and results: the Python SDK loads this file, and tools/spec_check.py checks it. Neutral format: the SDK maps input_schema to each model provider's tool format. The model never sees a rail, a fee, a nonce, a key or an address.",
+  "version": "1",
+  "statuses": {
+    "pending": "Accepted and on its way. Check again shortly with payment_status.",
+    "settled": "Paid: the money has moved.",
+    "refused": "Not accepted. No money moved. The reason says why and what to do.",
+    "failed": "Accepted, but it could not be completed. No money moved. The reason says why and what to do.",
+    "unconfirmed": "Liquid Gate could not be reached, so this payment may or may not have arrived. Do not pay again: call payment_status later."
+  },
+  "tools": [
+    {
+      "name": "pay",
+      "description": "Pay one of your approved receivers. Returns at once with a payment id and a status; most payments are pending at first. Call payment_status to follow a payment. Never call pay again for the same purchase: if you are unsure whether it went through, call payment_status. Receivers and their currencies: {receivers}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "receiver": {
+            "type": "string",
+            "description": "Who to pay: one of the receiver names listed above, exactly as written.",
+            "x-enum-from": "the SDK's receivers config: one name per approved receiver"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "How much, as a decimal number in the receiver's currency, for example \"12.50\". No sign, no exponent, no spaces."
+          },
+          "memo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+            "description": "What the payment is for, in a short sentence. It is signed with the payment and recorded."
+          }
+        },
+        "required": ["receiver", "amount", "memo"],
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {"type": "string", "pattern": "^pay_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+          "status": {"type": "string", "enum": ["pending", "refused", "unconfirmed"]},
+          "reason": {"type": "string", "description": "A code from spec/reasons.json, when refused."},
+          "message": {"type": "string", "description": "What the status or reason means, and what to do next."},
+          "receiver": {"type": "string"},
+          "amount": {"type": "string"},
+          "memo": {"type": "string"}
+        },
+        "required": ["payment_id", "status", "message", "receiver", "amount", "memo"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "payment_status",
+      "description": "Check a payment you made with pay, by its payment id. Call it instead of paying again whenever you are unsure.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "pattern": "^pay_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "The payment id that pay returned."
+          }
+        },
+        "required": ["payment_id"],
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {"type": "string", "pattern": "^pay_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+          "status": {"type": "string", "enum": ["pending", "settled", "refused", "failed", "unconfirmed"]},
+          "reason": {"type": "string", "description": "A code from spec/reasons.json, when refused or failed."},
+          "message": {"type": "string", "description": "What the status or reason means, and what to do next."},
+          "receiver": {"type": "string"},
+          "amount": {"type": "string"},
+          "memo": {"type": "string"}
+        },
+        "required": ["payment_id", "status", "message"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

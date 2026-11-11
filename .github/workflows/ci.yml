@@ -34,13 +34,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: The Python SDK, with its pinned cryptography (sdk/python/pyproject.toml)
+        run: pip install -e sdk/python
       - name: Python verifies a Rust signature (SIG-02)
         run: |
-          pip install "cryptography>=46"
           MSG='c8/signed-batch/v3|ci|interop check'
           OUT=$(cargo run -q -p lg-core --features signer --example sign_v3 -- "$MSG")
           python3 tools/interop/python_reference.py --verify \
             "$(echo "$OUT" | sed -n 1p)" "$MSG" "$(echo "$OUT" | sed -n 3p)"
+      - name: The SDK signs the same bytes as lg-core (SDK-02, ADR 0009 D100)
+        run: |
+          MSG='c8/signed-batch/v3|ci|same bytes'
+          RUST=$(cargo run -q -p lg-core --features signer --example sign_v3 -- "$MSG" | sed -n 3p)
+          PY=$(python3 -c 'import sys; from liquidgate import AgentKey; print(AgentKey.from_secret_hex("07" * 32).sign(sys.argv[1].encode()))' "$MSG")
+          echo "rust:   $RUST"; echo "python: $PY"
+          test "$RUST" = "$PY"
 
   architecture:
     runs-on: ubuntu-24.04
@@ -54,6 +62,22 @@ jobs:
         run: python3 tools/scenarios_check.py
       - name: The agent tools and reasons are consistent (spec/)
         run: python3 tools/spec_check.py
+
+  sdk:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        # The oldest Python the SDK supports, and the one CI uses elsewhere.
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: The Python SDK (SDK-01..11)
+        run: |
+          pip install -e 'sdk/python[test]'
+          pytest sdk/python
 
   deny:
     runs-on: ubuntu-24.04
