@@ -1120,6 +1120,19 @@ dependencies = [
 [[package]]
 name = "lg-scenarios"
 version = "0.1.0"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "lg-api",
+ "lg-core",
+ "lg-engine",
+ "lg-store",
+ "lg-testkit",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+]
 
 [[package]]
 name = "lg-store"

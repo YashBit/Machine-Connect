@@ -3,9 +3,9 @@
 //! [`AgentApi`] or an [`OrganisationApi`] (`lg-engine`).
 //!
 //! Their one home is `spec/api.openapi.json`; tests `api_11` send every worked case in it
-//! through these routes. Three routers, so each app serves what it has built:
-//! [`router`] (the agent's, milestone 5), [`organisation_router`] (milestone 6) and
-//! [`health_router`].
+//! through these routes. [`app`] is everything the API serves (milestone 8): [`router`]
+//! (the agent's, milestone 5) merged with [`organisation_router`] (milestone 6).
+//! [`health_router`] is `/healthz` alone.
 //!
 //! The agent's endpoints:
 //!
@@ -74,7 +74,13 @@ pub fn organisation_router<E: OrganisationApi>(engine: E) -> Router {
         .with_state(Arc::new(engine))
 }
 
-/// `GET /healthz` alone, for an app that serves no agent routes yet.
+/// `GET /healthz` alone, for an app that serves no agent routes.
 pub fn health_router() -> Router {
     Router::new().route("/healthz", get(routes::health))
+}
+
+/// Everything the API serves (milestone 8): the agent's routes, `/healthz` among them,
+/// and the organisation's.
+pub fn app<O: OrganisationApi, A: AgentApi>(organisation: O, agent: A) -> Router {
+    router(agent).merge(organisation_router(organisation))
 }

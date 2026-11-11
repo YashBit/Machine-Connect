@@ -8,7 +8,7 @@ refuses what can't happen.
 (what to admit, when to drain: `lg-engine`); open a transaction of its own across a
 network call (rule 2). Every function takes the caller's connection or transaction.
 
-**Built in:** milestone 4; onboarding's tables in milestone 6. **Tested at:** L0 (pure helpers) and L1 (a real Postgres 18, a
+**Built in:** milestone 4; onboarding's tables in milestone 6; admission's reads and request nonces in milestone 8. **Tested at:** L0 (pure helpers) and L1 (a real Postgres 18, a
 fresh database per test). **Scenarios:** MIG, DBE, OWN, RAL, INS, AGT, BUD, INT, FEE,
 STM, HLD, APP, RSV, SUB, JOB, KEY, DEC, SGN in `docs/scenarios.md`.
 
@@ -18,10 +18,12 @@ STM, HLD, APP, RSV, SUB, JOB, KEY, DEC, SGN in `docs/scenarios.md`.
 | `error` | `StoreError`: `Refused` by a named `Rule` (`Taken`, `Unmatched`, `Invalid`, `IllegalMove`, `Immutable`), `Retry`, `Unavailable`, `Other` | — |
 | `ids` | A typed id for every table | — |
 | `lease` | `Lease`: who holds a row, for how long, on the database's clock (D64) | — |
+| `admission` | What admission reads: `delegation` and `instrument` (before authentication), `lock_delegation` (the delegation's row lock, D89, with the agent, account and live nonces), `earlier_signature`, `receiver`, `budget`, `recent_duplicate` | `signed_batch/pool.py` (`admit`, its reads; `next_free_nonce`'s query) |
 | `budgets` | `hold` (every limit under a row lock on the budget), `settle_holds`, `used_in_window` | `signed_batch/pool.py` (`admit`, its budget part) |
 | `intents` | `insert` (once per payment id), `take_into_batch`, `requeue_batch`, `mark_executed`, `drop_intents` | `signed_batch/pool.py`, `assembly.py`, `drain.py` |
 | `reservations` | `reserve` (all or none, in a savepoint), `replace`, `settle`, `blocked`, `held_for` | `holding_input_reservations.py` and its repository |
-| `decisions` | `record` (once per payment id), `find_payment` | `ghost_decisions` |
+| `decisions` | `record` (once per payment id), `find_payment` (with the instrument's decimals) | `ghost_decisions` |
+| `request_nonces` | `spend`: an agent's request nonce, once, while its timestamp is within the window of the database's clock (D97) | — |
 | `jobs` | `enqueue` (once per request), `take_due`, `complete`, `retry_later`, `fail`, `reclaim` | `registration_allocation_jobs` (`0029`) |
 | `submissions` | `create`, `advance` (the prepare guard, the write-ahead, the byte match, `Allocated`), `take_in_flight`, `take_lease`, `renew_lease`, `history` | `db/transaction_log.py`, `0011` |
 | `organisations` | `create` (with its first owner) | — |

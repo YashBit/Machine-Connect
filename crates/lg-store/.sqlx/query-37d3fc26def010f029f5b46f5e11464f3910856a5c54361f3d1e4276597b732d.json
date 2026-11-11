@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM intents\n               WHERE agent_id = $1 AND receiver_id = $2\n                 AND amount = $3::text::numeric AND memo = $4\n                 AND status <> 'dropped'\n                 AND created_at > now() - $5::bigint * interval '1 second') AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "37d3fc26def010f029f5b46f5e11464f3910856a5c54361f3d1e4276597b732d"
+}

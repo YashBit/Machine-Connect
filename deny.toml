@@ -8,7 +8,7 @@ all-features = true
 yanked = "deny"
 # Every entry needs a reason and an ADR, and is reviewed on the date it names.
 ignore = [
-  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 timing leaks on secret integers. lg-core only verifies (public inputs); signing is tests/`signer`-only. Move to k256 0.14 on or after 2026-11-09. ADR 0002." },
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 timing leaks on secret integers. lg-core only verifies (public inputs); signing is tests/`signer`-only. Move to k256 0.14 after milestone 8, before DevNet. ADR 0002, ADR 0008 D83." },
 ]
 
 [licenses]

@@ -147,6 +147,16 @@
               }
             }
           },
+          "401": {
+            "description": "unauthenticated: the registration id is unknown on this rail, or the signature doesn't verify with its delegation's key. Nothing was recorded, so the payment id is still free (ADR 0008, D86).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Refused, with the reason and, when known, the nonce the agent's next payment must sign. Nothing happened and no nonce was used.",
             "content": {
@@ -303,6 +313,36 @@
               "body": {
                 "error": "invalid_request",
                 "detail": "payment_id must be `pay_` and a lowercase, hyphenated UUID"
+              }
+            }
+          },
+          {
+            "name": "a signature that doesn't verify",
+            "request": {
+              "body": {
+                "payment_id": "pay_0190b1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+                "rail": "canton",
+                "payment": {
+                  "sender": "org::1220aa",
+                  "provider": "c8-validator::1220c8",
+                  "registration_id": "reg-1",
+                  "receiver": "vendor::1220bb",
+                  "amount": "12.5",
+                  "instrument_admin": "DSO::1220dso",
+                  "instrument_id": "Amulet",
+                  "fees": [],
+                  "nonce": 7,
+                  "expiry_micros": 1900000000000000,
+                  "memo": "invoice 42"
+                },
+                "signature": "3044022002"
+              }
+            },
+            "response": {
+              "status": 401,
+              "body": {
+                "error": "unauthenticated",
+                "detail": "the agent's signature did not verify"
               }
             }
           },
@@ -2955,7 +2995,7 @@
     "/v1/agents/{agent_id}/payments": {
       "get": {
         "summary": "The agent's payments, newest first, each with its decision: what it paid, and what was refused and why.",
-        "x-milestone": 8,
+        "x-milestone": 11,
         "security": [
           {
             "organisation_api_key": []
@@ -3285,10 +3325,12 @@
               "over_daily_limit",
               "over_max_fee",
               "possible_duplicate",
+              "too_many_pending",
               "insufficient_funds",
               "fee_changed",
               "wrong_nonce",
               "expired",
+              "expiry_too_long",
               "earlier_payment_failed",
               "rejected_by_ledger",
               "too_many_attempts",

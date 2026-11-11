@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (extract(epoch FROM now()) * 1000000)::bigint AS \"now_micros!\",\n                  a.status AS agent_status,\n                  a.max_expiry_seconds,\n                  d.status AS delegation_status,\n                  d.provider,\n                  d.ledger_nonce,\n                  r.ledger_ref AS sender,\n                  r.status AS account_status\n           FROM delegations d\n           JOIN agents a ON a.organisation_id = d.organisation_id AND a.id = d.agent_id\n           JOIN rail_accounts r\n             ON r.organisation_id = d.organisation_id AND r.id = d.rail_account_id\n           WHERE d.id = $1\n           FOR UPDATE OF d",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "now_micros!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "agent_status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "max_expiry_seconds",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "delegation_status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "provider",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "ledger_nonce",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "sender",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "account_status",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "14864a221c33b98d85a5e2bba78001b2c501fba279cfb9dfcc80e0da9db96657"
+}

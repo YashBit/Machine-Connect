@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.reason,\n                  i.status AS \"intent_status?\",\n                  i.drop_reason AS \"drop_reason?\",\n                  r.address AS \"receiver?\",\n                  i.amount::text AS \"amount?\",\n                  i.memo AS \"memo?\"\n           FROM decisions d\n           LEFT JOIN intents i ON i.id = d.intent_id\n           LEFT JOIN receivers r ON r.id = i.receiver_id\n           WHERE d.agent_id = $1 AND d.idempotency_key = $2",
+  "query": "SELECT d.reason,\n                  i.status AS \"intent_status?\",\n                  i.drop_reason AS \"drop_reason?\",\n                  r.address AS \"receiver?\",\n                  i.amount::text AS \"amount?\",\n                  i.memo AS \"memo?\",\n                  n.decimals AS \"decimals?\"\n           FROM decisions d\n           LEFT JOIN intents i ON i.id = d.intent_id\n           LEFT JOIN receivers r ON r.id = i.receiver_id\n           LEFT JOIN instruments n ON n.id = i.instrument_id\n           WHERE d.agent_id = $1 AND d.idempotency_key = $2",
   "describe": {
     "columns": [
       {
@@ -32,6 +32,11 @@
         "ordinal": 5,
         "name": "memo?",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "decimals?",
+        "type_info": "Int2"
       }
     ],
     "parameters": {
@@ -46,8 +51,9 @@
       true,
       false,
       null,
+      false,
       false
     ]
   },
-  "hash": "7f2e5b6d41862e8e51cfa7f61d2fe2d224e3e14fc86ae43c115dcb4fc7f4d4e1"
+  "hash": "50e3f9ec9a7d7ea770a96c532bc4cd925cc7efbd18d0ff024805bf9646a29a10"
 }
