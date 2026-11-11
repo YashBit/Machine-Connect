@@ -12,7 +12,7 @@ through `lg-rail`); hold a DB transaction open across a network call (rule 2).
 
 | Module | Gives you |
 |---|---|
-| `admission` | Admission (A2, ADR 0008). `checks`: steps 3–12 of D88 as one pure function, `decide`, over a `Snapshot` read under the delegation's lock; the first failing check gives the `Reason` |
+| `admission` | Admission (A2, ADR 0008). `Admission::submit_payment`: authenticate writing nothing, lock the delegation, catch a repeat, check, hold the budgets in id order, record the decision, in one transaction. `checks`: steps 3–12 of D88 as one pure function, `decide`, over a `Snapshot`; the first failing check gives the `Reason` |
 | `agent_api` | `AgentApi`: what an agent can ask (a fee quote, a payment, a payment's status) and every answer it can get. Admission implements it in milestone 8; until then `lg-api` is tested against a fake |
 | `organisation_api` | `OrganisationApi`: authenticate, open an account, read it, read a signing request, sign it; the views and `OrgError` |
 | `onboarding` | `Onboarding`: those use cases over Postgres and an `lg_rail::Authority` (ADR 0007) |

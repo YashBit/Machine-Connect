@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(request ->> 'signature', '') AS \"signature!\"\n           FROM decisions\n           WHERE agent_id = $1 AND idempotency_key = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "signature!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9640278b7e4c020e19cd0c10000d4a581f86f426ae72e1a43a3c64e1f1eb5a10"
+}

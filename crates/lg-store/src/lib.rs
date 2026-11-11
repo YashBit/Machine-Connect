@@ -18,6 +18,8 @@
 //!   write-ahead), [`organisations`] (with their first owner), [`api_keys`] (stored only
 //!   as an HMAC), [`rail_accounts`] (the organisation's account on a rail, and its key),
 //!   [`signing_requests`] (what only the organisation can sign, and its signature).
+//! - [`admission`]: what admission reads, and the lock on the agent's delegation that makes
+//!   its payments go one at a time (milestone 8, ADR 0008).
 //! - [`lease`]: who holds a job or a submission, and until when, by the database's
 //!   clock.
 //!
@@ -31,6 +33,7 @@
 
 use sqlx::migrate::Migrator;
 
+pub mod admission;
 pub mod api_keys;
 pub mod budgets;
 pub mod decisions;

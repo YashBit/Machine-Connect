@@ -13,8 +13,8 @@
 > Yash wants to work.
 
 **Last updated:** 10 Nov 2026 · **Phase:** v0.1, Canton · **Now:** milestone 8
-(admission): card A merged into the branch (PR #13, draft), card B delivered · **Next:**
-card C (§2.1)
+(admission): cards A and B committed (PR #13, draft), card C delivered · **Next:** card D
+(§2.1)
 
 ---
 
@@ -107,7 +107,7 @@ LocalNet runs, in parallel. Then the questions go to C8, and 7, 9 and 11 follow.
 | 4 | `lg-store`: schema, invariants, repositories | **Done**, `v0.1.0-m4` |
 | 5 | Agent API: what the model sees, the HTTP API, request signatures | **Done**, `v0.1.0-m5` |
 | 6 | Onboarding: API keys, a Canton party only the organisation's key controls, the signing route | **Merged** (PR #11, `0d79d97`); tag after LNT-02 on LocalNet |
-| 8 | Admission (A2): implements `AgentApi` | **In progress:** cards A and B done (§2.1). No ledger needed |
+| 8 | Admission (A2): implements `AgentApi` | **In progress:** cards A–C done, D left (§2.1). No ledger needed |
 | 10 | Python SDK: `pay()`, `payment_status()`, `agent init`, `org …` | After 8 and the `k256` card. No ledger needed |
 | 7 | Agents and deposits: prepare, sign, execute (D75) | After C8 answers; earlier on LocalNet if it runs first (§2.3) |
 | 9 | Drain, reconcile, confirmations; the holdings (ADM-17..18) | After C8 says who submits payments |
@@ -130,9 +130,9 @@ the milestone doesn't wait on C8 (D84).
 | Card | What | Scenarios | Status |
 |---|---|---|---|
 | A | ADR 0008; scenarios; reasons `expiry_too_long`, `too_many_pending`; 401 on `POST /v1/payments`; the payments list moved to 11 | — | Committed 10 Nov (`444a635`, PR #13) |
-| B | The checks: `lg_engine::admission::checks::decide`, a pure function over a `Snapshot` (steps 3–12 of D88) | ADM-04..12 | Delivered 10 Nov |
-| C | `submit_payment`: authenticate, lock the delegation, read the snapshot, decide, hold, intent, decision, in one transaction | ADM-01..03, ADM-13..16 | Next |
-| D | `fee_quote` (a setting per rail), `payment_status` (`lg/request/v1`), `apps/api` serves the agent routes | FEE-02, STS-01..02, RUN-02 | |
+| B | The checks: `lg_engine::admission::checks::decide`, a pure function over a `Snapshot` (steps 3–12 of D88) | ADM-04..12 | Committed 10 Nov (`27af872`) |
+| C | `lg_engine::admission::Admission::submit_payment` and `lg_store::admission` (the reads and the delegation lock): authenticate, lock, repeat, decide, intent, holds, decision | ADM-01..03, ADM-13..16 | Delivered 10 Nov |
+| D | `fee_quote` (a setting per rail), `payment_status` (`lg/request/v1`), `Admission` implements `AgentApi`, `apps/api` serves the agent routes | FEE-02, STS-01..02, RUN-02 | Next |
 | — | Holding reservations: moved to milestone 9 (D84) | ADM-17..18 | Pending |
 
 Ported from wallet-backend's `pool.py` (`wb-m8.zip`, read 10 Nov): `next_free_nonce`
@@ -179,11 +179,12 @@ milestone 11 (DevNet).
 | 6–7 Nov | Milestone 4, cards B–D (PR #8, `v0.1.0-m4`): jobs, submissions, the 20 database rules tested by name, the daily-limit property test, the docs batch |
 | 9 Nov | Milestone 6, the organisation's API contract (ADR 0006): 19 planned routes with worked examples, both ways in (API key, a person's token), roles, signing requests that carry their content; `spec_check` API-12, API-13 |
 | 9 Nov | Milestone 6, the code (ADR 0007; PR #11, `0d79d97`): `lg_core::org_key`; `lg_rail::Authority`; `lg_canton::CantonAuthority`; migration 0003; repositories for organisations, API keys, rail accounts, signing requests; `lg_engine::{keys, organisation_api, onboarding, admin}`; four organisation routes; `lg-runtime`; `liquid-gate-api` |
+| 10 Nov | Milestone 8, card C: `Admission::submit_payment` (one transaction: authenticate writing nothing, the delegation's row lock, repeats, the checks, the intent, budget holds in id order, the decision); `lg_store::admission` (7 reads); ADM-01..03, ADM-13..16 active (8 L1 tests) |
 | 10 Nov | Milestone 8, card B: `lg_engine::admission::checks`: `decide` and `next_nonce` over a `Snapshot`, the order of D88 steps 3–12; ADM-04..12 active (10 tests) |
 | 10 Nov | Milestone 8, card A: ADR 0008 (D81–D98, proposed); 22 scenarios (ADM-01..18, FEE-02, STS-01..02, RUN-02), all pending; reasons `expiry_too_long` and `too_many_pending` (spec and `lg_core::Reason`); a 401 and its worked case on `POST /v1/payments`; the agent's payments list moved to milestone 11 |
 
-Counts on 10 Nov: 187 tests with card B, 1 ignored (LNT-01); 175 scenarios, 16
-pending; 20 reasons; 24 HTTP cases, 15 planned routes; 52 saved queries in
+Counts on 10 Nov: 195 tests with card C, 1 ignored (LNT-01); 175 scenarios, 9
+pending; 20 reasons; 24 HTTP cases, 15 planned routes; 60 saved queries in
 `crates/lg-store/.sqlx`; migrations 0001–0003; ADRs 0000–0008.
 
 ---
@@ -269,8 +270,8 @@ Cargo.toml, rust-toolchain.toml, deny.toml   workspace (edition 2024, Rust 1.91.
 crates/lg-core/            amount, canton_v3, scheme, payment (20 reasons), request_v1, org_key
 crates/lg-rail/            Rail, Authority, LedgerError, retry
 crates/lg-canton/          participant client, errors, HTTP, Keycloak tokens, CantonAuthority
-crates/lg-store/           migrations/0001–0003, .sqlx/ (52), src/{error,ids,units,lease,budgets,intents,reservations,decisions,jobs,submissions,organisations,api_keys,rail_accounts,signing_requests}.rs, tests/{l1_invariants,l1_money,l1_jobs_submissions,l1_onboarding}.rs
-crates/lg-engine/          admission/checks, agent_api (port), organisation_api (port), onboarding, keys, admin; tests/l1_onboarding.rs
+crates/lg-store/           migrations/0001–0003, .sqlx/ (60), src/{error,ids,units,lease,admission,budgets,intents,reservations,decisions,jobs,submissions,organisations,api_keys,rail_accounts,signing_requests}.rs, tests/{l1_invariants,l1_money,l1_jobs_submissions,l1_onboarding}.rs
+crates/lg-engine/          admission/{admit,checks}, agent_api (port), organisation_api (port), onboarding, keys, admin; tests/{l1_onboarding,l1_admission}.rs
 crates/lg-api/             routes (agent), organisation, dto, org_dto; tests/{l0_agent_routes,l0_organisation_routes}.rs
 crates/lg-runtime/         config (environment), tokens, wiring, admin
 apps/api/                  liquid-gate-api: serve (organisation routes + /healthz), admin commands
