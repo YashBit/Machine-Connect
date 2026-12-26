@@ -36,7 +36,7 @@ sense together; later decisions go back to one file each.
 | # | Decision | Where it lives |
 |---|---|---|
 | D45 | The local age check is dropped (ADR 0004 superseded); Dependabot's 14-day cooldown covers updates; Claude checks the age of a dependency it adds. Pins at the time: `uuid` 1.28.0, `mime` 0.3.17, `unicode-properties` 0.1.4 | `CONTRIBUTING.md` §6 |
-| D46 | CI runs on pull requests and on pushes to `skeleton` only, so each branch opens a draft PR early | `.github/workflows/ci.yml` |
+| D46 | CI runs on pull requests and on pushes to `main` only (named `skeleton` until December 2026), so each branch opens a draft PR early | `.github/workflows/ci.yml` |
 | D47 | Milestone 5 = the agent API contract, inserted before milestone 4 closed; every later milestone moved up by one | BUILD_README §7 |
 
 ### The agent API

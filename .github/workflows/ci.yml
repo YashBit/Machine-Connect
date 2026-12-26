@@ -1,10 +1,10 @@
 name: ci
 
-# Pull requests, and pushes to skeleton. Not every push too: a branch with an open pull
+# Pull requests, and pushes to main. Not every push too: a branch with an open pull
 # request would run every check twice.
 on:
   push:
-    branches: [skeleton]
+    branches: [main]
   pull_request:
 
 permissions:

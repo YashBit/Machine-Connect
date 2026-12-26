@@ -57,7 +57,7 @@ pub use sqlx::types::Uuid;
 pub use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 /// Every migration in `migrations/`, embedded at compile time. A migration never
-/// changes once it is merged into `skeleton`; a later change is a new migration.
+/// changes once it is merged into `main`; a later change is a new migration.
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
 #[cfg(test)]
