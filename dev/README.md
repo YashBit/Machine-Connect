@@ -47,9 +47,9 @@ saves those checks in `crates/lg-store/.sqlx`, so CI builds without a database
   applies every migration, runs the test, and drops it. Tests never see each other's
   rows or the dev database's.
 
-## Run the API (milestone 6)
+## Run the API and the worker
 
-`liquid-gate-api` reads its settings from the environment. `dev/local.env` has the
+`liquid-gate-api` and `liquid-gate-worker` read the same settings from the environment. `dev/local.env` has the
 database and a local pepper; for Canton, add the participant's settings.
 
 | Setting | What | Default |
@@ -58,11 +58,15 @@ database and a local pepper; for Canton, add the participant's settings.
 | `LG_API_KEY_PEPPER` | Hex, at least 32 bytes: API keys are stored as an HMAC under it | (required) |
 | `LG_API_KEY_PEPPER_VERSION` | Which pepper, stored beside each key | `1` |
 | `LG_LISTEN` | Where the API listens | `127.0.0.1:8080` |
-| `LG_INSTANCE` | This process's name, as a lease owner | `lg-api` |
+| `LG_INSTANCE` | This process's name, as a lease owner: its own for each worker | `lg-api` |
 | `LG_SIGNING_REQUEST_TTL_SECONDS` | How long a signing request waits for its signature | `600` |
 | `LG_CANTON_FEES` | The fee legs every Canton payment must sign now, as `admin:id:amount` joined by `,` (`DSO::1220abcd:Amulet:0.1`); `GET /v1/fees` answers them and admission checks them (ADR 0008, D93) | none |
 | `CANTON_PARTICIPANT_URL` | The participant's JSON Ledger API (serving needs it; admin commands don't) | — |
 | `CANTON_SYNCHRONIZER_ID` | The synchronizer accounts are opened on | — |
+| `CANTON_PROVIDER_PARTY` | The party that submits agents' payments and accepts deposits' preapprovals: C8's validator party | — |
+| `CANTON_DSO_PARTY` | The DSO party, Canton Coin's administrator | — |
+| `CANTON_REGISTRY_URL` | The DSO's Scan, which serves Canton Coin's transfer registry; it never gets our token | — |
+| `CANTON_USER_ID` | The ledger user our token belongs to; needed when the token doesn't name one | empty |
 | `CANTON_TOKEN` | A fixed token (LocalNet), or instead: | — |
 | `CANTON_TOKEN_SERVER_URL`, `CANTON_TOKEN_PATH`, `CANTON_CLIENT_ID`, `CANTON_CLIENT_SECRET`, `CANTON_AUDIENCE` | Keycloak's client-credentials grant (C8's participant) | — |
 
@@ -73,7 +77,9 @@ cd "$(git rev-parse --show-toplevel)" \
 ```
 
 The API key is printed once and stored nowhere. `serve` (the default) also needs the
-Canton settings; it applies migrations when it starts (D80).
+Canton settings; it applies migrations when it starts (D80). Once per network, run
+`admin setup-canton` (`apps/api/README.md`); then run `liquid-gate-worker` beside the API:
+without it, payments stay `pending`.
 
 ## Splice LocalNet (L4)
 

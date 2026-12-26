@@ -10,12 +10,12 @@ hold business rules, talk to the database or a ledger, or depend on `lg-worker`.
 
 **Built in:** milestone 5 (the agent's routes), 6 (the organisation's: rail accounts and
 signing requests), 8 (`app`: both, as `serve` runs them, the agent's backed by
-admission); agents in 7; the website's routes later.
+admission), 7 (agents, budgets, receivers, deposits); the website's routes later.
 **Tested at:** L0. **Scenarios:** API, AUT in `docs/scenarios.md`.
 
 | Module | Gives you |
 |---|---|
 | `routes` | `GET /healthz`, `GET /v1/fees`, `POST /v1/payments`, `GET /v1/payments/{payment_id}` |
 | `dto` | The JSON bodies, as the spec shows them, and the status code for every answer (D51) |
-| `organisation` | `POST /v1/rail-accounts`, `GET /v1/rail-accounts/{id}`, `GET` and `POST /v1/signing-requests/{id}`, each behind `Authorization: Bearer <API key>` |
+| `organisation` | `POST /v1/rail-accounts`, `GET /v1/rail-accounts/{id}`, `POST …/accept-deposits`, `GET` and `POST /v1/signing-requests/{id}`, `POST` and `GET /v1/agents`, `GET /v1/agents/{id}`, `POST …/revoke`, `GET …/budgets`, `GET /v1/receivers`, each behind `Authorization: Bearer <API key>` |
 | `org_dto` | The organisation's JSON bodies |

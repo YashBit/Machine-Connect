@@ -31,7 +31,7 @@ checked in CI. `python3 tools/archcheck/archcheck.py --table` prints it.
 3. `lg-engine` admits it (A2) in one `lg-store` transaction: checks, budget hold, reservation, intent, decision. A refusal is recorded too, findable by the payment id.
 4. `lg-worker`'s loop asks `lg-engine` to drain (A3): it writes a submission ahead (its offset bound), moves a batch of intents into it, and submits it through the `Rail` trait.
 5. `lg-canton` turns the batch into a Canton command and maps every outcome to *definitely rejected* or *outcome unknown*.
-6. `lg-engine` records the outcome, or leaves it to reconcile (A4), which takes each submission whose lease ran out.
+6. `lg-engine` records the outcome, or leaves it to reconcile (A4), which takes each submission whose lease ran out and asks the ledger what became of it (ADR 0010).
 
 An organisation's signature (onboarding, registering or revoking an agent) is a submission too: Liquid Gate prepares the transaction, the organisation signs it through `/v1/signing-requests/{id}`, and it executes only if what was signed is what was prepared (D53, D60).
 

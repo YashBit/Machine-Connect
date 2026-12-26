@@ -9,4 +9,6 @@ the rails and the engine. The only crate that names `lg-canton` (later `lg-arc`)
 `dev/README.md`), the database with its migrations applied, the Canton rail (a fixed
 token or Keycloak), the organisation's engine, the operators' commands. Milestone 8:
 `engines`, both engines over one database pool (the agent's is admission, with the fee
-quote from `LG_CANTON_FEES`). Tracing comes later.
+quote from `LG_CANTON_FEES`). Milestones 7 and 9: one Canton rail shared by every engine
+of a process, `chores` (what the worker runs) and `admin::setup_canton`. Tracing comes
+later.
