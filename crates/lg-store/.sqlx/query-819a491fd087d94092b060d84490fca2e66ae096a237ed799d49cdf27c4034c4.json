@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id, i.delegation_id, d.registration_id, d.provider,\n                  a.status AS agent_status, d.status AS delegation_status,\n                  r.address, i.instrument_id, n.symbol, n.admin AS \"admin!\", n.ledger_id,\n                  n.decimals, i.amount::text AS \"amount!\", i.nonce, i.expiry_micros, i.memo,\n                  i.signature, i.attempts\n           FROM intents i\n           JOIN delegations d ON d.id = i.delegation_id\n           JOIN agents a ON a.id = i.agent_id\n           JOIN receivers r ON r.id = i.receiver_id\n           JOIN instruments n ON n.id = i.instrument_id\n           WHERE i.delegation_id = ANY($1) AND i.status = 'pending'\n             AND NOT EXISTS (SELECT 1 FROM intents f\n                             WHERE f.delegation_id = i.delegation_id AND f.status = 'draining')\n           ORDER BY i.delegation_id, i.nonce",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "delegation_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "registration_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "provider",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "agent_status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "delegation_status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "instrument_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "symbol",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "admin!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "ledger_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "decimals",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 12,
+        "name": "amount!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "nonce",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 14,
+        "name": "expiry_micros",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 15,
+        "name": "memo",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "signature",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 17,
+        "name": "attempts",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "819a491fd087d94092b060d84490fca2e66ae096a237ed799d49cdf27c4034c4"
+}

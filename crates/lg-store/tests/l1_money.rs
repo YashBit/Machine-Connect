@@ -249,7 +249,12 @@ async fn int_06_intents_move_only_from_the_state_each_step_expects(pool: PgPool)
     );
 
     // A definite rejection: back to pending, batch cleared, one attempt counted.
-    assert_eq!(intents::requeue_batch(&mut conn, batch).await.unwrap(), 2);
+    assert_eq!(
+        intents::requeue_batch(&mut conn, batch, true)
+            .await
+            .unwrap(),
+        2
+    );
     let (attempts, submission): (i32, Option<Uuid>) =
         sqlx::query_as("SELECT attempts, submission_id FROM intents WHERE id = $1")
             .bind(a.0)
@@ -344,7 +349,7 @@ async fn rsv_02_a_reservation_takes_every_holding_or_none_and_the_transaction_ca
     );
     assert_eq!(
         reservations::held_for(&mut conn, second).await.unwrap(),
-        vec![holding("h3", 5)]
+        vec![(world.instrument, holding("h3", 5))]
     );
 }
 
@@ -397,7 +402,7 @@ async fn rsv_03_released_holdings_free_up_consumed_ones_never_and_a_replacement_
     let mut conn = pool.acquire().await.unwrap();
     assert_eq!(
         reservations::held_for(&mut conn, a).await.unwrap(),
-        vec![holding("h2", 7), holding("h3", 4)]
+        vec![(cc_id, holding("h2", 7)), (cc_id, holding("h3", 4))]
     );
 
     // a is dropped: its holdings are free again, and b can take one.

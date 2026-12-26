@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO budgets (organisation_id, agent_id, instrument_id, per_payment_limit,\n                              daily_limit, max_fee, duplicate_window_seconds)\n         VALUES ($1, $2, $3, $4::text::numeric, $5::text::numeric, $6::text::numeric, $7)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "289fc0ee388027add3327bc2e6672b07d3f5e5661a6aeee5c6b83aabbe26a4f4"
+}

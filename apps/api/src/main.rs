@@ -6,6 +6,7 @@
 //! liquid-gate-api admin create-organisation <name> <owner-email> [--test]
 //! liquid-gate-api admin create-api-key <organisation-id> <label> [--test]
 //! liquid-gate-api admin revoke-api-key <api-key-id>
+//! liquid-gate-api admin setup-canton
 //! ```
 //!
 //! Settings come from the environment (`lg_runtime::Config`, listed in `dev/README.md`).
@@ -18,7 +19,8 @@ use lg_runtime::{Config, KeyMode, admin};
 const USAGE: &str = "usage: liquid-gate-api [serve]
        liquid-gate-api admin create-organisation <name> <owner-email> [--test]
        liquid-gate-api admin create-api-key <organisation-id> <label> [--test]
-       liquid-gate-api admin revoke-api-key <api-key-id>";
+       liquid-gate-api admin revoke-api-key <api-key-id>
+       liquid-gate-api admin setup-canton";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -83,6 +85,14 @@ async fn run_admin(config: &Config, args: &[String]) -> Result<(), String> {
                 Ok(false) => Err(format!("no live API key {api_key_id}")),
                 Err(error) => Err(error.to_string()),
             };
+        }
+        ["setup-canton"] => {
+            let contract = admin::setup_canton(config)
+                .await
+                .map_err(|error| error.to_string())?;
+            println!("transfer_with_fee_contract {contract}");
+            println!("instrument CC");
+            return Ok(());
         }
         _ => return Err(USAGE.to_owned()),
     }

@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH stale AS (\n               SELECT id FROM submissions\n               WHERE rail = 'canton'\n                 AND kind = $4\n                 AND status IN ('preflight', 'submitted')\n                 AND (lease_until IS NULL OR lease_until < now())\n               ORDER BY lease_until NULLS FIRST, id\n               LIMIT $3\n               FOR UPDATE SKIP LOCKED\n           )\n           UPDATE submissions AS s\n           SET lease_owner = $1, lease_until = now() + $2::bigint * interval '1 millisecond'\n           FROM stale\n           WHERE s.id = stale.id\n           RETURNING s.id AS \"id!\", s.organisation_id AS \"organisation_id!\", s.kind AS \"kind!\",\n                     s.status AS \"status!\", s.offset_lower_bound AS \"offset_lower_bound!\",\n                     s.update_id AS \"update_id?\",\n                     (extract(epoch FROM now() - s.created_at))::bigint AS \"age_seconds!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "organisation_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "offset_lower_bound!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "update_id?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "age_seconds!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "fe02346a34a34a1f04c88657497f1aeeb85451f5f0775044f1898072191c568e"
+}

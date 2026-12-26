@@ -19,6 +19,7 @@ fn new_request<'a>(world: &World, content: &'a [String], ttl: Duration) -> NewSi
     NewSigningRequest {
         organisation: world.organisation,
         rail_account: world.rail_account,
+        agent: None,
         purpose: Purpose::OpenAccount,
         party_id: "lg-0a1b::1220aa",
         summary: "Create the party.",

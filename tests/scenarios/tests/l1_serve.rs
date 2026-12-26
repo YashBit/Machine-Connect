@@ -1,6 +1,7 @@
 //! L1: the API as `liquid-gate-api serve` runs it (milestone 8): `lg_api::app` with the
 //! real engines, admission and onboarding, over one fresh Postgres database
-//! (`#[sqlx::test]`). The ledger is scripted (`FakeAuthority`); nothing here reaches it.
+//! (`#[sqlx::test]`). The ledger is scripted (`FakeAuthority` over a `FakeRail`), and only
+//! asked what the firm holds.
 //!
 //! The database holds the key scenario's research firm (`lg_testkit::db::world`), its
 //! agent's key swapped for a test key, so payments and status requests are really signed
@@ -10,6 +11,7 @@
 
 #![allow(clippy::unwrap_used, missing_docs)]
 
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
@@ -27,7 +29,7 @@ use lg_engine::agent_api::FeeLeg;
 use lg_engine::keys::Pepper;
 use lg_engine::onboarding::{Onboarding, Settings};
 use lg_store::PgPool;
-use lg_testkit::{FakeAuthority, TestAgentKey, db};
+use lg_testkit::{FakeAuthority, FakeRail, TestAgentKey, db};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -67,13 +69,18 @@ async fn api(pool: &PgPool, quote: Vec<FeeLeg>) -> Api {
         .fetch_one(pool)
         .await
         .unwrap();
+    let rail = Arc::new(FakeRail::new(PROVIDER));
+    rail.register(&sender, &registration_id, &key.public_key());
+    for _ in 0..2 {
+        rail.fund(&sender, &canton_coin(), db::cc(50));
+    }
     let organisation = Onboarding::new(
         pool.clone(),
-        FakeAuthority::new(),
+        FakeAuthority::over(rail.clone()),
         Pepper::new(1, vec![42; 32]).unwrap(),
         Settings::default(),
     );
-    let agent = Admission::new(pool.clone(), quote);
+    let agent = Admission::new(pool.clone(), rail, quote);
     Api {
         app: lg_api::app(organisation, agent),
         key,
@@ -81,6 +88,15 @@ async fn api(pool: &PgPool, quote: Vec<FeeLeg>) -> Api {
         sender,
         vendor,
     }
+}
+
+fn canton_coin() -> Instrument {
+    Instrument::new(
+        PartyId::new(DSO).unwrap(),
+        LedgerInstrumentId::new("Amulet").unwrap(),
+        Decimals::DAML_DECIMAL,
+    )
+    .unwrap()
 }
 
 fn cc_fee(amount: &str) -> FeeLeg {
@@ -110,12 +126,7 @@ impl Api {
     /// for five minutes, as the SDK sends it.
     async fn pay(&self, id: &str, amount: &str, nonce: u64, fees: &[&str]) -> (StatusCode, Value) {
         let decimals = Decimals::DAML_DECIMAL;
-        let cc = Instrument::new(
-            PartyId::new(DSO).unwrap(),
-            LedgerInstrumentId::new("Amulet").unwrap(),
-            decimals,
-        )
-        .unwrap();
+        let cc = canton_coin();
         let expiry = u64::try_from(now().as_micros()).unwrap() + 300_000_000;
         let memo = format!("invoice {nonce}");
         let fields = PaymentFields {

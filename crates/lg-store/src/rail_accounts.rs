@@ -58,6 +58,8 @@ pub struct RailAccount {
     pub status: AccountStatus,
     /// The organisation's Ed25519 key, which controls it.
     pub public_key: Option<Vec<u8>>,
+    /// Whether deposits arrive without a signature each, as last seen on the ledger.
+    pub accepts_deposits: bool,
 }
 
 /// Records a new account, `pending`. Refused by `rail_accounts_one_per_rail`
@@ -91,7 +93,8 @@ pub async fn get(
     id: RailAccountId,
 ) -> Result<Option<RailAccount>, StoreError> {
     let row = sqlx::query!(
-        "SELECT id, organisation_id, rail, ledger_ref, status, public_key FROM rail_accounts
+        "SELECT id, organisation_id, rail, ledger_ref, status, public_key, accepts_deposits
+         FROM rail_accounts
          WHERE organisation_id = $1 AND id = $2",
         organisation.0,
         id.0,
@@ -106,6 +109,7 @@ pub async fn get(
             ledger_ref: row.ledger_ref,
             status: AccountStatus::from_db(&row.status)?,
             public_key: row.public_key,
+            accepts_deposits: row.accepts_deposits,
         })
     })
     .transpose()
@@ -163,4 +167,21 @@ pub async fn fail(
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Records that deposits arrive in the account without a signature each.
+pub async fn deposits_accepted(
+    conn: &mut PgConnection,
+    organisation: OrganisationId,
+    id: RailAccountId,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE rail_accounts SET accepts_deposits = true
+         WHERE organisation_id = $1 AND id = $2",
+        organisation.0,
+        id.0,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
 }

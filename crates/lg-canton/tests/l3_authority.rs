@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use lg_canton::{CantonAuthority, Client, HttpTransport, JitterSleeper, StaticToken, Timeouts};
+use lg_canton::{Canton, Client, HttpTransport, JitterSleeper, StaticToken, Timeouts};
 use lg_core::OrganisationKey;
-use lg_rail::{AccountRequest, Authority, LedgerPosition, Proposal, RetryPolicy};
+use lg_rail::{AccountRequest, Authority, Ledger, LedgerPosition, Proposal, RetryPolicy};
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -19,10 +19,10 @@ const SYNCHRONIZER: &str = "global-domain::1220sync";
 const FINGERPRINT: &str = "1220aa";
 const PARTY: &str = "lg-0a1b2c3d::1220aa";
 
-fn authority(url: &str) -> CantonAuthority<HttpTransport, StaticToken, JitterSleeper> {
+fn authority(url: &str) -> Canton<HttpTransport, StaticToken, JitterSleeper> {
     let transport = HttpTransport::new(url, Timeouts::DEFAULT).unwrap();
     let client = Client::new(transport, StaticToken::new("tok-static"), JitterSleeper);
-    CantonAuthority::new(client, SYNCHRONIZER).with_retries(
+    Canton::new(client, SYNCHRONIZER).with_retries(
         RetryPolicy::new(3, Duration::from_millis(1), Duration::from_millis(5)).unwrap(),
     )
 }
@@ -38,6 +38,7 @@ fn proposal() -> Proposal {
         ledger_ref: PARTY.to_owned(),
         hash: vec![0x12, 0x20, 0xaa],
         content: vec!["dG9wMQ==".to_owned(), "dG9wMg==".to_owned()],
+        hashing_scheme: None,
         summary: "Create it.".to_owned(),
     }
 }

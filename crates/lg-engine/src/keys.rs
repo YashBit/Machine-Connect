@@ -132,6 +132,12 @@ pub fn account_hint() -> Result<String, KeyError> {
     Ok(format!("lg-{}", random_hex::<8>()?))
 }
 
+/// A new agent's registration id: `reg-` and 32 hex characters. Every signature of the
+/// agent is bound to it, so it is never used twice.
+pub fn registration_id() -> Result<String, KeyError> {
+    Ok(format!("reg-{}", random_hex::<16>()?))
+}
+
 fn random_hex<const N: usize>() -> Result<String, KeyError> {
     let mut bytes = [0u8; N];
     getrandom::getrandom(&mut bytes).map_err(|e| KeyError::NoRandomness(e.to_string()))?;

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE delegations SET contract_ref = $2, ledger_nonce = GREATEST(ledger_nonce, $3)\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bd79b85f5ec5614fab1cbc849c41ab7900378bdf4b41acaefba5ad0dc644a209"
+}

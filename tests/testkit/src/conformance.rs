@@ -16,7 +16,7 @@ use lg_core::canton_v3::{
 };
 use lg_core::{Amount, PositiveAmount};
 use lg_rail::{
-    Batch, BatchId, ContractRef, Delegation, IntentRef, LedgerError, Leg, Rail, RejectionKind,
+    Batch, BatchId, Delegation, Holding, IntentRef, LedgerError, Leg, Rail, RejectionKind,
     SignedPayment,
 };
 
@@ -48,7 +48,7 @@ pub trait Harness: Sync {
     fn now_micros(&self) -> i64;
 
     /// Inputs a payment from `user` should spend (Canton: holdings). None by default.
-    fn inputs(&self, _user: &str) -> impl Future<Output = Vec<ContractRef>> + Send {
+    fn inputs(&self, _user: &str) -> impl Future<Output = Vec<Holding>> + Send {
         async { Vec::new() }
     }
 }
@@ -112,9 +112,9 @@ fn batch(id: &str, legs: Vec<Leg>) -> Batch {
     Batch::new(BatchId::new(id).expect("valid batch id"), legs).expect("valid batch")
 }
 
-async fn nonce_of<H: Harness>(h: &H, registration_id: &str) -> Option<u64> {
+async fn nonce_of<H: Harness>(h: &H, agent: &Delegation) -> Option<u64> {
     h.rail()
-        .delegation(registration_id)
+        .delegation(&agent.user, &agent.registration_id)
         .await
         .expect("delegation read")
         .map(|d| d.nonce)
@@ -144,7 +144,7 @@ pub async fn cnf_01_a_valid_batch_commits_and_moves_the_nonce<H: Harness>(h: &H)
     assert!(!committed.update_id.is_empty());
     let after = h
         .rail()
-        .delegation(&d.registration_id)
+        .delegation(&d.user, &d.registration_id)
         .await
         .expect("read")
         .expect("still live");
@@ -161,7 +161,7 @@ pub async fn cnf_02_a_wrong_nonce_is_rejected_and_changes_nothing<H: Harness>(h:
         RejectionKind::LedgerRule,
         "wrong nonce",
     );
-    assert_eq!(nonce_of(h, &d.registration_id).await, Some(d.nonce));
+    assert_eq!(nonce_of(h, &d).await, Some(d.nonce));
 }
 
 /// CNF-03: a signature from another key is definitely rejected and changes nothing.
@@ -174,7 +174,7 @@ pub async fn cnf_03_a_bad_signature_is_rejected_and_changes_nothing<H: Harness>(
         RejectionKind::LedgerRule,
         "bad signature",
     );
-    assert_eq!(nonce_of(h, &d.registration_id).await, Some(d.nonce));
+    assert_eq!(nonce_of(h, &d).await, Some(d.nonce));
 }
 
 /// CNF-04: resubmitting a batch that committed never executes it again, and is never
@@ -194,7 +194,7 @@ pub async fn cnf_04_resubmitting_a_committed_batch_never_executes_twice<H: Harne
         ),
     }
     assert_eq!(
-        nonce_of(h, &d.registration_id).await,
+        nonce_of(h, &d).await,
         Some(d.nonce + 1),
         "executed exactly once"
     );
@@ -205,7 +205,7 @@ pub async fn cnf_04_resubmitting_a_committed_batch_never_executes_twice<H: Harne
 pub async fn cnf_05_a_revoked_delegation_is_gone_and_its_contract_rejected<H: Harness>(h: &H) {
     let (d, key) = h.register_agent("org-cnf5").await;
     h.revoke(&d.registration_id).await;
-    assert_eq!(nonce_of(h, &d.registration_id).await, None);
+    assert_eq!(nonce_of(h, &d).await, None);
     let leg = signed_leg(h, "cnf5-a", &d, &key, "vendor-a", d.nonce);
     assert_rejected(
         h.rail().submit(&batch("cnf5", vec![leg])).await,
@@ -229,7 +229,7 @@ pub async fn cnf_06_a_batch_is_all_or_nothing<H: Harness>(h: &H) {
         "one bad leg",
     );
     assert_eq!(
-        nonce_of(h, &good.registration_id).await,
+        nonce_of(h, &good).await,
         Some(good.nonce),
         "the good leg did not run"
     );
@@ -247,7 +247,7 @@ pub async fn cnf_07_legs_of_one_delegation_chain_in_a_batch<H: Harness>(h: &H) {
         .submit(&batch("cnf7", legs))
         .await
         .expect("both legs commit");
-    assert_eq!(nonce_of(h, &d.registration_id).await, Some(d.nonce + 2));
+    assert_eq!(nonce_of(h, &d).await, Some(d.nonce + 2));
 }
 
 /// CNF-08: an expired payment is definitely rejected.
@@ -267,7 +267,7 @@ pub async fn cnf_08_an_expired_payment_is_rejected<H: Harness>(h: &H) {
         RejectionKind::LedgerRule,
         "expired",
     );
-    assert_eq!(nonce_of(h, &d.registration_id).await, Some(d.nonce));
+    assert_eq!(nonce_of(h, &d).await, Some(d.nonce));
 }
 
 /// Runs the whole suite.

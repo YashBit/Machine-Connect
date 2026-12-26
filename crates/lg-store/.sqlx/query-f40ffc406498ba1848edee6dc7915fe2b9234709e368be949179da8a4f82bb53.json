@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id, a.name, a.status, d.rail, d.rail_account_id, d.id AS delegation_id,\n                  d.status AS delegation_status, d.registration_id\n           FROM agents a\n           JOIN LATERAL (\n               SELECT * FROM delegations\n               WHERE organisation_id = a.organisation_id AND agent_id = a.id\n               ORDER BY created_at DESC, id DESC\n               LIMIT 1) AS d ON true\n           WHERE a.organisation_id = $1 AND ($2::uuid IS NULL OR a.id = $2)\n           ORDER BY a.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "rail",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "rail_account_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "delegation_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "delegation_status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "registration_id",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f40ffc406498ba1848edee6dc7915fe2b9234709e368be949179da8a4f82bb53"
+}

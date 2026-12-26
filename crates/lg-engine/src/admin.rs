@@ -1,12 +1,13 @@
 //! What Liquid Gate's operators do from the command line in v0.1 (D74): make an
-//! organisation with its first owner and API key, make another key, revoke one. The
-//! website's self-serve sign-up and key routes come later.
+//! organisation with its first owner and API key, make another key, revoke one, list an
+//! instrument. The website's self-serve sign-up and key routes come later.
 
 use std::fmt;
 
+use lg_core::canton_v3::Instrument;
 use lg_store::api_keys::{self, NewApiKey};
 use lg_store::ids::{ApiKeyId, OrganisationId};
-use lg_store::{PgPool, StoreError, Uuid, organisations};
+use lg_store::{PgPool, StoreError, Uuid, constraint, instruments, organisations};
 use thiserror::Error;
 
 use crate::keys::{self, KeyError, KeyMode, Pepper};
@@ -118,6 +119,41 @@ pub async fn revoke_api_key(pool: &PgPool, api_key_id: &str) -> Result<bool, Adm
         .map_err(|_| AdminError::Invalid("an API key id is a UUID".to_owned()))?;
     let mut conn = pool.acquire().await.map_err(store)?;
     api_keys::revoke(&mut conn, id).await.map_err(store)
+}
+
+/// Lists `instrument` under `symbol`, what budgets call it. Safe to repeat; refused when
+/// the symbol already names another instrument.
+pub async fn list_instrument(
+    pool: &PgPool,
+    symbol: &str,
+    instrument: &Instrument,
+) -> Result<(), AdminError> {
+    let mut conn = pool.acquire().await.map_err(store)?;
+    let listed = instruments::list_canton(
+        &mut conn,
+        symbol,
+        instrument.admin().as_str(),
+        instrument.id().as_str(),
+        instrument.decimals().get(),
+    )
+    .await;
+    match listed {
+        Ok(_) => {}
+        Err(error) if error.refused_by(constraint::INSTRUMENT_SYMBOL) => {
+            return Err(AdminError::Invalid(format!(
+                "{symbol} already names another instrument"
+            )));
+        }
+        Err(error) => return Err(store(error)),
+    }
+    // Listed before under another symbol: say so, or budgets in this one would be refused.
+    match instruments::by_symbol(&mut conn, symbol).await {
+        Ok(Some(found)) if found.ledger_id == instrument.id().as_str() => Ok(()),
+        Ok(_) => Err(AdminError::Invalid(format!(
+            "the instrument is already listed under a symbol other than {symbol}"
+        ))),
+        Err(error) => Err(store(error)),
+    }
 }
 
 async fn insert_key(

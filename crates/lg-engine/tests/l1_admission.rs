@@ -1,327 +1,21 @@
-//! L1: admission and payment status (milestone 8, ADR 0008) against a real Postgres 18. Each test gets a
-//! fresh database (`#[sqlx::test]`) holding the key scenario's research firm
-//! (`lg_testkit::db::world`): an active agent with a CC budget of 50 per payment and 500
-//! per rolling day, and one approved vendor. Its delegation's key is swapped for a test
-//! key, so every payment here is really signed and really checked.
+//! L1 and L2: admission and payment status (milestone 8, ADR 0008; holdings, milestone 9,
+//! ADR 0010) against a real Postgres 18 and a scripted ledger. Each test gets a fresh
+//! database (`#[sqlx::test]`) holding the key scenario's research firm (`common::Firm`).
 //!
 //! Start the database first: `docker compose -f dev/compose.yml up -d --wait`
 //! (`dev/README.md`).
 
 #![allow(clippy::unwrap_used, missing_docs)]
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+mod common;
 
-use lg_core::canton_v3::{
-    ExpiryMicros, Instrument, InstrumentId as LedgerInstrumentId, Memo, Nonce, PartyId,
-    PaymentFields, RegistrationId, SignedFee, SignedFees, canonical_message,
-};
-use lg_core::request_v1::{self, RequestFields};
-use lg_core::{Amount, Decimals, PaymentId, PaymentStatus, PositiveAmount, Reason};
-use lg_engine::admission::Admission;
-use lg_engine::agent_api::{
-    AgentRequest, CantonPayment, EngineError, FeeLeg, PaymentAnswer, PaymentDetails,
-    SubmittedPayment,
-};
-use lg_store::ids::IntentId;
-use lg_store::{PgPool, Uuid, intents};
+use common::{Firm, admitted, leg, new_id, now_seconds, refused, sign_as, status};
+use lg_core::{Amount, PaymentStatus, Reason};
+use lg_engine::agent_api::{EngineError, PaymentAnswer, PaymentDetails};
+use lg_rail::{LedgerError, UnknownKind};
+use lg_store::{PgPool, intents};
 use lg_testkit::TestAgentKey;
-use lg_testkit::db::{self, World, cc};
-
-const DSO: &str = "DSO::1220dso";
-const PROVIDER: &str = "c8-validator::1220c8";
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-static NEXT_NONCE: AtomicU64 = AtomicU64::new(1);
-
-/// A fresh payment id, as the SDK makes one.
-fn new_id() -> PaymentId {
-    let n = NEXT_ID.fetch_add(1, Ordering::SeqCst);
-    PaymentId::parse(&format!("pay_{}", Uuid::from_u128(u128::from(n)))).unwrap()
-}
-
-/// A fresh request nonce, as the SDK makes one.
-fn new_nonce() -> String {
-    format!("nonce-{:016}", NEXT_NONCE.fetch_add(1, Ordering::SeqCst))
-}
-
-/// What `payment_id` looks like to the firm's agent now, asked with a fresh request.
-async fn status(firm: &Firm, admission: &Admission, payment_id: &PaymentId) -> PaymentAnswer {
-    let request = firm.ask(&firm.key, payment_id, now_seconds(), &new_nonce());
-    admission
-        .payment_status(request, payment_id.clone())
-        .await
-        .unwrap()
-}
-
-/// Seconds since the epoch, now.
-fn now_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
-
-/// Microseconds since the epoch, `minutes` from now.
-fn in_minutes(minutes: u64) -> u64 {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_micros();
-    u64::try_from(now).unwrap() + minutes * 60_000_000
-}
-
-fn admitted(next_nonce: u64) -> PaymentAnswer {
-    PaymentAnswer {
-        status: PaymentStatus::Pending,
-        reason: None,
-        next_nonce: Some(next_nonce),
-        details: None,
-    }
-}
-
-fn refused(reason: Reason, next_nonce: Option<u64>) -> PaymentAnswer {
-    PaymentAnswer {
-        status: PaymentStatus::Refused,
-        reason: Some(reason),
-        next_nonce,
-        details: None,
-    }
-}
-
-/// A fee leg in an instrument of `DSO`'s.
-fn leg(instrument_id: &str, amount: &str) -> FeeLeg {
-    FeeLeg {
-        instrument_admin: DSO.to_owned(),
-        instrument_id: instrument_id.to_owned(),
-        amount: amount.to_owned(),
-    }
-}
-
-/// The signed fields, as the SDK builds them. Every instrument here has 10 decimals.
-fn fields(p: &CantonPayment) -> PaymentFields {
-    let decimals = Decimals::DAML_DECIMAL;
-    let instrument = |id: &str| {
-        Instrument::new(
-            PartyId::new(DSO).unwrap(),
-            LedgerInstrumentId::new(id).unwrap(),
-            decimals,
-        )
-        .unwrap()
-    };
-    let fees = p
-        .fees
-        .iter()
-        .map(|fee| SignedFee {
-            instrument: instrument(&fee.instrument_id),
-            amount: Amount::parse(&fee.amount, decimals).unwrap(),
-        })
-        .collect();
-    PaymentFields {
-        sender: PartyId::new(p.sender.as_str()).unwrap(),
-        provider: PartyId::new(p.provider.as_str()).unwrap(),
-        registration_id: RegistrationId::new(p.registration_id.as_str()).unwrap(),
-        receiver: PartyId::new(p.receiver.as_str()).unwrap(),
-        amount: PositiveAmount::new(Amount::parse(&p.amount, decimals).unwrap()).unwrap(),
-        instrument: instrument(&p.instrument_id),
-        fees: SignedFees::new(fees).unwrap(),
-        nonce: Nonce::new(p.nonce).unwrap(),
-        expiry: ExpiryMicros::new(i64::try_from(p.expiry_micros).unwrap()).unwrap(),
-        memo: Memo::new(p.memo.as_str()).unwrap(),
-    }
-}
-
-/// `payment`, signed by `key` under payment id `id`.
-fn sign_as(key: &TestAgentKey, payment: CantonPayment, id: PaymentId) -> SubmittedPayment {
-    let message = canonical_message(&fields(&payment));
-    SubmittedPayment {
-        payment_id: id,
-        rail: "canton".to_owned(),
-        signature: key.sign(message.as_bytes()).to_der_hex(),
-        payment,
-    }
-}
-
-/// The research firm, with its agent's real key and the names its payments sign.
-struct Firm {
-    pool: PgPool,
-    world: World,
-    key: TestAgentKey,
-    registration_id: String,
-    sender: String,
-    vendor: String,
-}
-
-impl Firm {
-    async fn new(pool: &PgPool) -> Firm {
-        let world = db::world(pool).await;
-        let key = TestAgentKey::from_index(7);
-        sqlx::query("UPDATE delegations SET agent_key = $1 WHERE id = $2")
-            .bind(key.public_key().to_der_hex())
-            .bind(world.delegation.0)
-            .execute(pool)
-            .await
-            .unwrap();
-        let (registration_id, sender): (String, String) = sqlx::query_as(
-            "SELECT d.registration_id, r.ledger_ref
-             FROM delegations d JOIN rail_accounts r ON r.id = d.rail_account_id
-             WHERE d.id = $1",
-        )
-        .bind(world.delegation.0)
-        .fetch_one(pool)
-        .await
-        .unwrap();
-        let vendor: String = sqlx::query_scalar("SELECT address FROM receivers WHERE id = $1")
-            .bind(world.receiver.0)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-        Firm {
-            pool: pool.clone(),
-            world,
-            key,
-            registration_id,
-            sender,
-            vendor,
-        }
-    }
-
-    fn admission(&self, quote: Vec<FeeLeg>) -> Admission {
-        Admission::new(self.pool.clone(), quote)
-    }
-
-    /// A CC payment to the firm's vendor, valid for five minutes, with no fee.
-    fn payment(&self, amount: &str, nonce: u64, memo: &str) -> CantonPayment {
-        CantonPayment {
-            sender: self.sender.clone(),
-            provider: PROVIDER.to_owned(),
-            registration_id: self.registration_id.clone(),
-            receiver: self.vendor.clone(),
-            amount: amount.to_owned(),
-            instrument_admin: DSO.to_owned(),
-            instrument_id: "Amulet".to_owned(),
-            fees: Vec::new(),
-            nonce,
-            expiry_micros: in_minutes(5),
-            memo: memo.to_owned(),
-        }
-    }
-
-    /// Signed by the agent, under a fresh payment id.
-    fn sign(&self, payment: CantonPayment) -> SubmittedPayment {
-        sign_as(&self.key, payment, new_id())
-    }
-
-    /// `GET /v1/payments/{payment_id}` as the SDK signs it (`lg/request/v1`), by `key`.
-    fn ask(
-        &self,
-        key: &TestAgentKey,
-        payment_id: &PaymentId,
-        timestamp: u64,
-        nonce: &str,
-    ) -> AgentRequest {
-        let path = format!("/v1/payments/{}", payment_id.as_str());
-        let fields =
-            RequestFields::new(&self.registration_id, timestamp, nonce, "GET", &path, b"").unwrap();
-        AgentRequest {
-            registration_id: self.registration_id.clone(),
-            timestamp,
-            nonce: nonce.to_owned(),
-            signature: key
-                .sign(request_v1::canonical_message(&fields).as_bytes())
-                .to_der_hex(),
-            method: "GET".to_owned(),
-            path,
-        }
-    }
-
-    /// The intent admitted under `payment_id`.
-    async fn intent(&self, payment_id: &PaymentId) -> IntentId {
-        let id: Uuid = sqlx::query_scalar(
-            "SELECT id FROM intents WHERE agent_id = $1 AND idempotency_key = $2",
-        )
-        .bind(self.world.agent.0)
-        .bind(payment_id.as_str())
-        .fetch_one(&self.pool)
-        .await
-        .unwrap();
-        IntentId(id)
-    }
-
-    /// The agent's rows in `table`, one of this file's literals.
-    async fn count(&self, table: &str) -> i64 {
-        sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE agent_id = $1"))
-            .bind(self.world.agent.0)
-            .fetch_one(&self.pool)
-            .await
-            .unwrap()
-    }
-
-    /// Everything held on `budget`, in base units, voided or not.
-    async fn held(&self, budget: Uuid) -> Amount {
-        let text: String = sqlx::query_scalar(
-            "SELECT COALESCE(sum(amount), 0)::text FROM budget_holds WHERE budget_id = $1",
-        )
-        .bind(budget)
-        .fetch_one(&self.pool)
-        .await
-        .unwrap();
-        Amount::from_units(text.parse().unwrap()).unwrap()
-    }
-
-    /// Another approved vendor; its address.
-    async fn add_vendor(&self, label: &str) -> String {
-        sqlx::query_scalar(
-            "INSERT INTO receivers (organisation_id, rail, address, label)
-             VALUES ($1, 'canton', 'vendor-' || gen_random_uuid(), $2)
-             RETURNING address",
-        )
-        .bind(self.world.organisation.0)
-        .bind(label)
-        .fetch_one(&self.pool)
-        .await
-        .unwrap()
-    }
-
-    /// Lists another Canton instrument of `DSO`'s, with 10 decimals.
-    async fn add_instrument(&self, id: &str) -> Uuid {
-        sqlx::query_scalar(
-            "INSERT INTO instruments (rail, symbol, admin, ledger_id, decimals)
-             VALUES ('canton', $1, $2, $1, 10)
-             RETURNING id",
-        )
-        .bind(id)
-        .bind(DSO)
-        .fetch_one(&self.pool)
-        .await
-        .unwrap()
-    }
-
-    /// A budget for the agent in `instrument`, in base units.
-    async fn add_budget(
-        &self,
-        instrument: Uuid,
-        per_payment: i128,
-        daily: i128,
-        max_fee: i128,
-    ) -> Uuid {
-        sqlx::query_scalar(
-            "INSERT INTO budgets (organisation_id, agent_id, instrument_id,
-                                  per_payment_limit, daily_limit, max_fee)
-             VALUES ($1, $2, $3, $4::text::numeric, $5::text::numeric, $6::text::numeric)
-             RETURNING id",
-        )
-        .bind(self.world.organisation.0)
-        .bind(self.world.agent.0)
-        .bind(instrument)
-        .bind(per_payment.to_string())
-        .bind(daily.to_string())
-        .bind(max_fee.to_string())
-        .fetch_one(&self.pool)
-        .await
-        .unwrap()
-    }
-}
+use lg_testkit::db::{self, cc};
 
 #[sqlx::test(migrator = "lg_store::MIGRATOR")]
 async fn adm_01_nothing_is_recorded_before_the_payment_is_authenticated(pool: PgPool) {
@@ -543,6 +237,7 @@ async fn adm_14_amount_and_fees_are_held_on_the_budgets_of_their_own_instruments
 
     // A fee in another instrument goes on that instrument's budget.
     let eth = firm.add_instrument("cETH").await;
+    firm.fund("cETH", 10);
     let quote = vec![leg("cETH", "0.01")];
     let admission = firm.admission(quote.clone());
     let cross = || {
@@ -622,6 +317,7 @@ async fn adm_15_one_agents_payments_are_admitted_one_at_a_time(pool: PgPool) {
 async fn adm_15_payments_in_two_instruments_with_crossed_fees_never_deadlock(pool: PgPool) {
     let firm = Firm::new(&pool).await;
     let eth = firm.add_instrument("cETH").await;
+    firm.fund("cETH", 10);
     firm.add_budget(eth, cc(50).units(), cc(500).units(), cc(1).units())
         .await;
     let quote = vec![leg("Amulet", "0.1"), leg("cETH", "0.01")];
@@ -853,4 +549,104 @@ async fn sts_02_an_agent_sees_its_own_payments_as_they_stand(pool: PgPool) {
             refused(Reason::NotReceived, None)
         );
     }
+}
+
+/// The holdings reserved for payments now, by contract id, and what each holds.
+async fn reserved(firm: &Firm) -> Vec<(String, Amount)> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT holding_cid, amount::text FROM reservations
+         WHERE organisation_id = $1 AND status = 'reserved' ORDER BY id",
+    )
+    .bind(firm.world.organisation.0)
+    .fetch_all(&firm.pool)
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(cid, amount)| (cid, Amount::from_units(amount.parse().unwrap()).unwrap()))
+        .collect()
+}
+
+#[sqlx::test(migrator = "lg_store::MIGRATOR")]
+async fn adm_17_enough_free_holdings_are_reserved_largest_first_or_the_payment_is_refused(
+    pool: PgPool,
+) {
+    let firm = Firm::with_holdings(&pool, &[5, 30, 20]).await;
+    let fee = vec![leg("Amulet", "1")];
+    let admission = firm.admission(fee.clone());
+    let pay = |amount: &str, nonce: u64, memo: &str| {
+        let mut payment = firm.payment(amount, nonce, memo);
+        payment.fees = fee.clone();
+        firm.sign(payment)
+    };
+
+    // 30 CC and a 1 CC fee: the 30 alone doesn't cover it, so the 20 goes with it.
+    assert_eq!(
+        admission.submit_payment(pay("30", 0, "first")).await,
+        Ok(admitted(1))
+    );
+    let held: Vec<Amount> = reserved(&firm).await.into_iter().map(|(_, a)| a).collect();
+    assert_eq!(held, [cc(30), cc(20)]);
+
+    // Only the 5 is left: 5 CC and the fee don't fit it, and nothing is kept of the try.
+    assert_eq!(
+        admission.submit_payment(pay("5", 1, "second")).await,
+        Ok(refused(Reason::InsufficientFunds, Some(1)))
+    );
+    assert_eq!(firm.count("intents").await, 1);
+    assert_eq!(firm.held(firm.world.budget.0).await, cc(31));
+    // 4 CC and the fee do.
+    assert_eq!(
+        admission.submit_payment(pay("4", 1, "third")).await,
+        Ok(admitted(2))
+    );
+    assert_eq!(reserved(&firm).await.len(), 3);
+}
+
+#[sqlx::test(migrator = "lg_store::MIGRATOR")]
+async fn adm_17_a_holding_taken_meanwhile_is_skipped(pool: PgPool) {
+    // Two agents of one firm pay at the same moment, and both see both holdings.
+    let firm = Firm::with_holdings(&pool, &[10, 10]).await;
+    let admission = firm.admission(Vec::new());
+    let second = firm.add_agent(8).await;
+    let mut other = firm.payment("10", 0, "from the second agent");
+    other.registration_id = second.registration_id.clone();
+    let (a, b) = tokio::join!(
+        admission.submit_payment(firm.sign(firm.payment("10", 0, "from the first"))),
+        admission.submit_payment(sign_as(&second.key, other, new_id()))
+    );
+    assert_eq!((a, b), (Ok(admitted(1)), Ok(admitted(1))));
+    let held = reserved(&firm).await;
+    assert_eq!(held.len(), 2);
+    assert_ne!(held[0].0, held[1].0);
+}
+
+#[sqlx::test(migrator = "lg_store::MIGRATOR")]
+async fn adm_18_when_the_holdings_cant_be_read_nothing_is_admitted_or_recorded(pool: PgPool) {
+    let firm = Firm::new(&pool).await;
+    let admission = firm.admission(Vec::new());
+    let payment = firm.sign(firm.payment("10", 0, "invoice 1"));
+
+    firm.rail
+        .fail_next_read(LedgerError::unknown(UnknownKind::Timeout, "no answer"));
+    assert!(matches!(
+        admission.submit_payment(payment.clone()).await,
+        Err(EngineError::Unavailable(_))
+    ));
+    assert_eq!(
+        (firm.count("decisions").await, firm.count("intents").await),
+        (0, 0)
+    );
+
+    // The same payment again, under the same id, is admitted; and once it is, asking
+    // again needs no ledger.
+    assert_eq!(
+        admission.submit_payment(payment.clone()).await,
+        Ok(admitted(1))
+    );
+    firm.rail
+        .fail_next_read(LedgerError::unknown(UnknownKind::Timeout, "no answer"));
+    assert_eq!(
+        admission.submit_payment(payment).await.unwrap().status,
+        PaymentStatus::Pending
+    );
 }

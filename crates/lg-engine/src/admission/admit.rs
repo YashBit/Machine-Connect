@@ -13,11 +13,14 @@
 //! 5. **The intent and its budget holds (step 13)**, budgets locked in id order (D89). A
 //!    limit refuses the whole payment: the transaction is rolled back and the refusal is
 //!    recorded on its own.
-//! 6. **The decision**, in the same transaction as the intent. Commit.
+//! 6. **The holdings (step 14)**: enough of the organisation's holdings for the amount and
+//!    the fees are reserved for the payment (D38), or it is refused, `insufficient_funds`.
+//! 7. **The decision**, in the same transaction as the intent. Commit.
 //!
-//! No network call happens inside the transaction (rule 2): admission reads only the
-//! database. The holdings (step 14) arrive with milestone 9 (D84). `payment_status`, the
-//! fee quote and the `AgentApi` implementation are in [`super::status`].
+//! No network call happens inside the transaction (rule 2): what the organisation holds is
+//! read from the ledger before it opens. If that read fails nothing is admitted and
+//! nothing is recorded. `payment_status`, the fee quote and the `AgentApi` implementation
+//! are in [`super::status`].
 
 use lg_core::canton_v3::{
     AgentPublicKey, AgentSignature, CantonV3, ExpiryMicros, Instrument,
@@ -25,6 +28,7 @@ use lg_core::canton_v3::{
     SignedFee, SignedFees,
 };
 use lg_core::{Amount, Decimals, PaymentStatus, PositiveAmount, Reason, SigningScheme};
+use lg_rail::{Holding, Rail};
 use lg_store::admission::{self as reads, AgentBudget, Delegation, Locked};
 use lg_store::budgets::{self, NewHold};
 use lg_store::decisions::{self, NewDecision, Outcome, PaymentRecord};
@@ -36,13 +40,16 @@ use super::checks::{
     self, AccountStatus, AgentStatus, DelegationStatus, Fee, Signed, Snapshot, Verdict,
 };
 use crate::agent_api::{EngineError, FeeLeg, PaymentAnswer, PaymentDetails, SubmittedPayment};
+use crate::funds::{self, Cover, Free, Need};
 
 /// The one rail in v0.1.
 pub(super) const CANTON: &str = "canton";
 
-/// Admission over the database, with the fee quote from settings (D93).
-pub struct Admission {
+/// Admission over the database and a rail's holdings, with the fee quote from settings
+/// (D93).
+pub struct Admission<R> {
     pub(super) pool: PgPool,
+    pub(super) rail: R,
     pub(super) quote: Vec<FeeLeg>,
 }
 
@@ -54,6 +61,8 @@ struct Authenticated {
     instrument: InstrumentId,
     /// The signed fees, in signed order.
     fees: Vec<Fee>,
+    /// What the amount and the fees spend, by instrument.
+    needs: Vec<Need>,
     /// The signature, as hex of its DER form.
     signature_hex: String,
 }
@@ -72,11 +81,11 @@ impl From<EngineError> for Stop {
     }
 }
 
-impl Admission {
-    /// Admission over `pool`. `quote` is the fee legs every Canton payment must sign now,
+impl<R: Rail> Admission<R> {
+    /// Admission over `pool` and `rail`. `quote` is the fee legs every Canton payment must sign now,
     /// as on the wire; empty when there is no fee.
-    pub fn new(pool: PgPool, quote: Vec<FeeLeg>) -> Self {
-        Admission { pool, quote }
+    pub fn new(pool: PgPool, rail: R, quote: Vec<FeeLeg>) -> Self {
+        Admission { pool, rail, quote }
     }
 
     /// The fee legs a payment on `rail` must sign now; `None` for a rail we don't serve.
@@ -97,10 +106,20 @@ impl Admission {
             Err(Stop::Fail(error)) => return Err(error),
         };
         let quote = self.resolved_quote(&mut conn).await?;
+        let key = submitted.payment_id.as_str();
+        // A repeat needs no ledger: its answer is already here.
+        let repeat = reads::earlier_signature(&mut conn, payment.delegation.agent, key)
+            .await
+            .map_err(store)?
+            .is_some();
         drop(conn);
+        let holdings = if repeat {
+            Vec::new()
+        } else {
+            self.holdings(&payment).await?
+        };
 
         let request = request_json(&submitted, &payment.signature_hex);
-        let key = submitted.payment_id.as_str();
         let mut tx = self.pool.begin().await.map_err(db)?;
         let locked = reads::lock_delegation(&mut tx, payment.delegation.id)
             .await
@@ -174,8 +193,12 @@ impl Admission {
         };
 
         let intent = self.insert_intent(&mut tx, &payment, key, receiver).await?;
-        if let Some(reason) = self.hold(&mut tx, &payment, intent, budget).await? {
-            // A limit refuses the whole payment: nothing of it stays (D88 step 13).
+        let limit = match self.hold(&mut tx, &payment, intent, budget).await? {
+            Some(reason) => Some(reason),
+            None => self.reserve(&mut tx, &payment, intent, holdings).await?,
+        };
+        if let Some(reason) = limit {
+            // It refuses the whole payment: nothing of it stays (D88 steps 13 and 14).
             tx.rollback().await.map_err(db)?;
             let tx = self.pool.begin().await.map_err(db)?;
             return self
@@ -259,6 +282,15 @@ impl Admission {
             return Err(Stop::Refuse(Reason::InvalidRequest));
         }
 
+        let needs = funds::needs(
+            std::iter::once((instrument, fields.instrument.clone(), amount)).chain(
+                fees.iter()
+                    .zip(fields.fees.as_slice())
+                    .map(|(fee, signed)| (fee.instrument, signed.instrument.clone(), fee.amount)),
+            ),
+        )
+        .map_err(invalid)?;
+
         let signature = AgentSignature::from_der_hex(&submitted.signature)
             .map_err(|_| Stop::Fail(EngineError::Unauthenticated))?;
         let key = AgentPublicKey::from_der_hex(&delegation.agent_key)
@@ -271,7 +303,48 @@ impl Admission {
             fields,
             instrument,
             fees,
+            needs,
             signature_hex: signature.to_der_hex(),
+        })
+    }
+
+    /// What the organisation's account holds now of the instruments the payment spends.
+    async fn holdings(&self, payment: &Authenticated) -> Result<Vec<Holding>, EngineError> {
+        let instruments: Vec<Instrument> = payment
+            .needs
+            .iter()
+            .map(|need| need.instrument.clone())
+            .collect();
+        self.rail
+            .holdings(&payment.delegation.account, &instruments)
+            .await
+            .map_err(|error| EngineError::Unavailable(format!("holdings: {}", error.detail())))
+    }
+
+    /// Step 14: reserves enough of `holdings` for the amount and the fees. `Some(reason)`
+    /// when they don't cover it; the caller rolls back.
+    async fn reserve(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        payment: &Authenticated,
+        intent: IntentId,
+        holdings: Vec<Holding>,
+    ) -> Result<Option<Reason>, EngineError> {
+        let mut free = Free::of(tx, holdings).await.map_err(store)?;
+        let nothing_held = std::collections::HashMap::new();
+        let covered = funds::cover(
+            tx,
+            payment.delegation.organisation,
+            intent,
+            &payment.needs,
+            &nothing_held,
+            &mut free,
+        )
+        .await
+        .map_err(store)?;
+        Ok(match covered {
+            Cover::Full(_) => None,
+            Cover::Short => Some(Reason::InsufficientFunds),
         })
     }
 

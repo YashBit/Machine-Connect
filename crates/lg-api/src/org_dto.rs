@@ -1,7 +1,10 @@
 //! The organisation's JSON bodies, exactly as `spec/api.openapi.json` shows them. Unknown
 //! fields are refused; fields with no value are left out, never sent as `null`.
 
-use lg_engine::organisation_api::{RailAccountView, SigningContent, SigningRequestView};
+use lg_engine::organisation_api::{
+    AgentView, BudgetRequest, BudgetView, RailAccountView, ReceiverView, RegisterAgent,
+    SigningContent, SigningRequestView,
+};
 use serde::{Deserialize, Serialize};
 
 /// `POST /v1/rail-accounts` body.
@@ -97,6 +100,164 @@ impl From<SigningRequestView> for SigningRequestBody {
             hashing_scheme_version: scheme,
             expires_at: request.expires_at,
             failure: request.failure,
+        }
+    }
+}
+
+/// `POST /v1/agents` body.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AgentRegistration {
+    name: String,
+    rail: String,
+    agent_public_key_der_hex: String,
+    budgets: Vec<BudgetBody>,
+    receivers: Vec<ReceiverBody>,
+    max_expiry_seconds: Option<u32>,
+}
+
+/// One instrument's limits, as sent.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BudgetBody {
+    instrument: String,
+    per_payment: String,
+    daily: String,
+    max_fee: String,
+    duplicate_window_seconds: Option<u32>,
+}
+
+/// An approved receiver: sent with a registration, and shown in the allowlist.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiverBody {
+    label: String,
+    rail: String,
+    address: String,
+}
+
+impl From<AgentRegistration> for RegisterAgent {
+    fn from(body: AgentRegistration) -> Self {
+        RegisterAgent {
+            name: body.name,
+            rail: body.rail,
+            agent_public_key_der_hex: body.agent_public_key_der_hex,
+            budgets: body
+                .budgets
+                .into_iter()
+                .map(|budget| BudgetRequest {
+                    instrument: budget.instrument,
+                    per_payment: budget.per_payment,
+                    daily: budget.daily,
+                    max_fee: budget.max_fee,
+                    duplicate_window_seconds: budget.duplicate_window_seconds,
+                })
+                .collect(),
+            receivers: body
+                .receivers
+                .into_iter()
+                .map(|receiver| ReceiverView {
+                    label: receiver.label,
+                    rail: receiver.rail,
+                    address: receiver.address,
+                })
+                .collect(),
+            max_expiry_seconds: body.max_expiry_seconds,
+        }
+    }
+}
+
+/// An agent.
+#[derive(Debug, Serialize)]
+pub(crate) struct AgentBody {
+    agent_id: String,
+    name: String,
+    rail: String,
+    status: &'static str,
+    registration_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signing_request: Option<SigningRequestBody>,
+}
+
+impl From<AgentView> for AgentBody {
+    fn from(agent: AgentView) -> Self {
+        AgentBody {
+            agent_id: agent.agent_id,
+            name: agent.name,
+            rail: agent.rail,
+            status: agent.status.as_str(),
+            registration_id: agent.registration_id,
+            signing_request: agent.signing_request.map(SigningRequestBody::from),
+        }
+    }
+}
+
+/// `GET /v1/agents` body.
+#[derive(Debug, Serialize)]
+pub(crate) struct AgentListBody {
+    agents: Vec<AgentBody>,
+}
+
+impl From<Vec<AgentView>> for AgentListBody {
+    fn from(agents: Vec<AgentView>) -> Self {
+        AgentListBody {
+            agents: agents.into_iter().map(AgentBody::from).collect(),
+        }
+    }
+}
+
+/// One budget with its rolling day.
+#[derive(Debug, Serialize)]
+struct BudgetUseBody {
+    instrument: String,
+    per_payment: String,
+    daily: String,
+    max_fee: String,
+    used_last_24h: String,
+    left_now: String,
+}
+
+/// `GET /v1/agents/{agent_id}/budgets` body.
+#[derive(Debug, Serialize)]
+pub(crate) struct BudgetUseListBody {
+    budgets: Vec<BudgetUseBody>,
+}
+
+impl From<Vec<BudgetView>> for BudgetUseListBody {
+    fn from(budgets: Vec<BudgetView>) -> Self {
+        BudgetUseListBody {
+            budgets: budgets
+                .into_iter()
+                .map(|budget| BudgetUseBody {
+                    instrument: budget.instrument,
+                    per_payment: budget.per_payment,
+                    daily: budget.daily,
+                    max_fee: budget.max_fee,
+                    used_last_24h: budget.used_last_24h,
+                    left_now: budget.left_now,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// `GET /v1/receivers` body.
+#[derive(Debug, Serialize)]
+pub(crate) struct ReceiverListBody {
+    receivers: Vec<ReceiverBody>,
+}
+
+impl From<Vec<ReceiverView>> for ReceiverListBody {
+    fn from(receivers: Vec<ReceiverView>) -> Self {
+        ReceiverListBody {
+            receivers: receivers
+                .into_iter()
+                .map(|receiver| ReceiverBody {
+                    label: receiver.label,
+                    rail: receiver.rail,
+                    address: receiver.address,
+                })
+                .collect(),
         }
     }
 }

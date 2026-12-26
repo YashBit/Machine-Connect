@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE delegations SET status = 'active'\n         WHERE organisation_id = $1 AND agent_id = $2 AND status = 'prepared'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "80875a12b695bebad743d5dee9af4792876acd417f949248a9a7dbaaedf03e8f"
+}

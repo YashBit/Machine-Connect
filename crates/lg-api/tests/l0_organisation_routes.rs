@@ -12,8 +12,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use lg_engine::organisation_api::{
-    AccountStatus, Caller, OpenAccount, OrgError, OrganisationApi, Purpose, RailAccountView,
-    RequestStatus, Role, SigningContent, SigningRequestView,
+    AccountStatus, AgentStatus, AgentView, BudgetView, Caller, OpenAccount, OrgError,
+    OrganisationApi, Purpose, RailAccountView, ReceiverView, RegisterAgent, RequestStatus, Role,
+    SigningContent, SigningRequestView,
 };
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -31,6 +32,10 @@ const MEMBER_TOKEN: &str = "eyJ.member";
 enum Answer {
     Account(RailAccountView),
     Request(SigningRequestView),
+    Agent(AgentView),
+    Agents(Vec<AgentView>),
+    Budgets(Vec<BudgetView>),
+    Receivers(Vec<ReceiverView>),
     Fails(OrgError),
 }
 
@@ -53,22 +58,34 @@ impl FakeEngine {
         self.calls.load(Ordering::SeqCst)
     }
 
-    fn account(&self) -> Result<RailAccountView, OrgError> {
+    /// Counts the call, and answers with what `read` finds in the fake's answer.
+    fn answer<T>(&self, read: impl FnOnce(Answer) -> Option<T>) -> Result<T, OrgError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         match self.answer.clone() {
-            Answer::Account(account) => Ok(account),
             Answer::Fails(error) => Err(error),
-            Answer::Request(_) => Err(OrgError::Internal("asked for an account".to_owned())),
+            other => read(other).ok_or_else(|| OrgError::Internal("asked for another".to_owned())),
         }
     }
 
+    fn account(&self) -> Result<RailAccountView, OrgError> {
+        self.answer(|answer| match answer {
+            Answer::Account(account) => Some(account),
+            _ => None,
+        })
+    }
+
     fn request(&self) -> Result<SigningRequestView, OrgError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        match self.answer.clone() {
-            Answer::Request(request) => Ok(request),
-            Answer::Fails(error) => Err(error),
-            Answer::Account(_) => Err(OrgError::Internal("asked for a request".to_owned())),
-        }
+        self.answer(|answer| match answer {
+            Answer::Request(request) => Some(request),
+            _ => None,
+        })
+    }
+
+    fn one_agent(&self) -> Result<AgentView, OrgError> {
+        self.answer(|answer| match answer {
+            Answer::Agent(agent) => Some(agent),
+            _ => None,
+        })
     }
 }
 
@@ -122,6 +139,76 @@ impl OrganisationApi for FakeEngine {
         _signature_hex: &str,
     ) -> impl Future<Output = Result<SigningRequestView, OrgError>> + Send {
         let answer = self.request();
+        async move { answer }
+    }
+
+    fn accept_deposits(
+        &self,
+        _caller: &Caller,
+        _rail_account_id: &str,
+    ) -> impl Future<Output = Result<SigningRequestView, OrgError>> + Send {
+        let answer = self.request();
+        async move { answer }
+    }
+
+    fn register_agent(
+        &self,
+        _caller: &Caller,
+        _request: RegisterAgent,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send {
+        let answer = self.one_agent();
+        async move { answer }
+    }
+
+    fn agents(
+        &self,
+        _caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<AgentView>, OrgError>> + Send {
+        let answer = self.answer(|answer| match answer {
+            Answer::Agents(agents) => Some(agents),
+            _ => None,
+        });
+        async move { answer }
+    }
+
+    fn agent(
+        &self,
+        _caller: &Caller,
+        _agent_id: &str,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send {
+        let answer = self.one_agent();
+        async move { answer }
+    }
+
+    fn revoke_agent(
+        &self,
+        _caller: &Caller,
+        _agent_id: &str,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send {
+        let answer = self.one_agent();
+        async move { answer }
+    }
+
+    fn budgets(
+        &self,
+        _caller: &Caller,
+        _agent_id: &str,
+    ) -> impl Future<Output = Result<Vec<BudgetView>, OrgError>> + Send {
+        let answer = self.answer(|answer| match answer {
+            Answer::Budgets(budgets) => Some(budgets),
+            _ => None,
+        });
+        async move { answer }
+    }
+
+    fn receivers(
+        &self,
+        _caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<ReceiverView>, OrgError>> + Send {
+        let answer = self.answer(|answer| match answer {
+            Answer::Receivers(receivers) => Some(receivers),
+            _ => None,
+        });
         async move { answer }
     }
 }
@@ -217,6 +304,31 @@ fn account_from(json: &Value) -> RailAccountView {
     }
 }
 
+/// An agent, read back from its JSON.
+fn agent_from(json: &Value) -> AgentView {
+    let status = [
+        AgentStatus::Pending,
+        AgentStatus::Active,
+        AgentStatus::Revoked,
+    ]
+    .into_iter()
+    .find(|s| json["status"] == s.as_str())
+    .unwrap();
+    AgentView {
+        agent_id: text(json, "agent_id"),
+        name: text(json, "name"),
+        rail: text(json, "rail"),
+        status,
+        registration_id: text(json, "registration_id"),
+        signing_request: json.get("signing_request").map(request_from),
+    }
+}
+
+/// Every item of a list body, read by `read`.
+fn list<T>(json: &Value, field: &str, read: impl Fn(&Value) -> T) -> Vec<T> {
+    json[field].as_array().unwrap().iter().map(read).collect()
+}
+
 /// The engine's failure behind an error body's code.
 fn failure_from(code: &str) -> OrgError {
     match code {
@@ -236,10 +348,36 @@ fn fake_for(path: &str, expected: &Value) -> FakeEngine {
     let body = &expected["body"];
     let answer = if let Some(code) = body["error"].as_str() {
         Answer::Fails(failure_from(code))
-    } else if path.starts_with("/v1/rail-accounts") {
-        Answer::Account(account_from(body))
     } else {
-        Answer::Request(request_from(body))
+        match path {
+            "/v1/rail-accounts" | "/v1/rail-accounts/{rail_account_id}" => {
+                Answer::Account(account_from(body))
+            }
+            "/v1/agents" if body["agents"].is_array() => {
+                Answer::Agents(list(body, "agents", agent_from))
+            }
+            "/v1/agents" | "/v1/agents/{agent_id}" | "/v1/agents/{agent_id}/revoke" => {
+                Answer::Agent(agent_from(body))
+            }
+            "/v1/agents/{agent_id}/budgets" => {
+                Answer::Budgets(list(body, "budgets", |budget| BudgetView {
+                    instrument: text(budget, "instrument"),
+                    per_payment: text(budget, "per_payment"),
+                    daily: text(budget, "daily"),
+                    max_fee: text(budget, "max_fee"),
+                    used_last_24h: text(budget, "used_last_24h"),
+                    left_now: text(budget, "left_now"),
+                }))
+            }
+            "/v1/receivers" => {
+                Answer::Receivers(list(body, "receivers", |receiver| ReceiverView {
+                    label: text(receiver, "label"),
+                    rail: text(receiver, "rail"),
+                    address: text(receiver, "address"),
+                }))
+            }
+            _ => Answer::Request(request_from(body)),
+        }
     };
     FakeEngine::answering(answer)
 }
@@ -309,7 +447,7 @@ async fn api_11_every_worked_case_for_the_organisation_routes_runs_through_them(
             }
         }
     }
-    assert!(ran >= 8, "the organisation's worked cases ran: {ran}");
+    assert!(ran >= 20, "the organisation's worked cases ran: {ran}");
 }
 
 fn open_request(token: Option<&str>, body: Value) -> Request<Body> {

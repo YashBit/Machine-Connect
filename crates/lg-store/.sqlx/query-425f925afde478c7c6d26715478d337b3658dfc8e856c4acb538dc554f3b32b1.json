@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE delegations SET ledger_nonce = GREATEST(ledger_nonce, $2) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "425f925afde478c7c6d26715478d337b3658dfc8e856c4acb538dc554f3b32b1"
+}

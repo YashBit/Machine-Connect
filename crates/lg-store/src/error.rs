@@ -42,6 +42,12 @@ pub mod constraint {
     pub const REQUEST_NONCE: &str = "request_nonces_once";
     /// One live delegation per agent per rail.
     pub const DELEGATION_LIVE: &str = "delegations_one_live_per_rail";
+    /// One live delegation per agent key, per organisation and rail.
+    pub const DELEGATION_LIVE_KEY: &str = "delegations_live_key";
+    /// One address per receiver label, per organisation and rail.
+    pub const RECEIVER_LABEL: &str = "receivers_label";
+    /// One instrument per symbol, per rail.
+    pub const INSTRUMENT_SYMBOL: &str = "instruments_symbol";
     /// One live rail account per organisation per rail.
     pub const RAIL_ACCOUNT_LIVE: &str = "rail_accounts_one_per_rail";
     /// One Arc transaction per relayer account nonce.
@@ -56,6 +62,9 @@ pub mod constraint {
         JOB_REQUEST,
         REQUEST_NONCE,
         DELEGATION_LIVE,
+        DELEGATION_LIVE_KEY,
+        RECEIVER_LABEL,
+        INSTRUMENT_SYMBOL,
         RAIL_ACCOUNT_LIVE,
         ARC_ACCOUNT_NONCE,
     ];
@@ -290,8 +299,10 @@ mod tests {
             let as_constraint = format!("CONSTRAINT {name} ");
             let as_index = format!("INDEX {name} ");
             assert!(
-                MIGRATION.contains(&as_constraint) || MIGRATION.contains(&as_index),
-                "{name} is not defined in the migration"
+                crate::MIGRATOR.iter().any(|migration| {
+                    migration.sql.contains(&as_constraint) || migration.sql.contains(&as_index)
+                }),
+                "{name} is not defined in any migration"
             );
         }
         let trigger_naming = format!("TG_TABLE_NAME || '{STATUS_MOVE_SUFFIX}'");

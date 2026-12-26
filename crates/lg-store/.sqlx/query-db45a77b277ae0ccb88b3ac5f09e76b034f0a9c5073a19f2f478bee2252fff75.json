@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE rail_accounts SET accepts_deposits = true\n         WHERE organisation_id = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db45a77b277ae0ccb88b3ac5f09e76b034f0a9c5073a19f2f478bee2252fff75"
+}

@@ -36,7 +36,7 @@ thiserror = "2"
 # with the licences its libraries need in deny.toml.
 reqwest = { version = "0.12", default-features = false }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 
 # Milestone 4 (lg-store). sqlx 0.8.6: 0.9 needs Rust 1.94 and we pin 1.91.1. No TLS
 # until DevNet, as for reqwest. Type features arrive with the repositories that use

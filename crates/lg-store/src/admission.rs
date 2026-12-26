@@ -30,6 +30,8 @@ pub struct Delegation {
     pub agent: AgentId,
     /// The agent's public key, as registered (DER hex).
     pub agent_key: String,
+    /// The account it pays from (Canton: the party id).
+    pub account: String,
 }
 
 /// The delegation registered under `registration_id` on `rail`, whatever its status.
@@ -39,8 +41,10 @@ pub async fn delegation(
     registration_id: &str,
 ) -> Result<Option<Delegation>, StoreError> {
     let row = sqlx::query!(
-        "SELECT id, organisation_id, agent_id, agent_key FROM delegations
-         WHERE rail = $1 AND registration_id = $2",
+        "SELECT d.id, d.organisation_id, d.agent_id, d.agent_key, r.ledger_ref
+         FROM delegations d
+         JOIN rail_accounts r ON r.id = d.rail_account_id
+         WHERE d.rail = $1 AND d.registration_id = $2",
         rail,
         registration_id,
     )
@@ -51,6 +55,7 @@ pub async fn delegation(
         organisation: OrganisationId(row.organisation_id),
         agent: AgentId(row.agent_id),
         agent_key: row.agent_key,
+        account: row.ledger_ref,
     }))
 }
 

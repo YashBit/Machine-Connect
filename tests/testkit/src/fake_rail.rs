@@ -14,10 +14,14 @@
 //!
 //! Faults can be scripted: refuse the next submission, lose its answer before or after
 //! it commits, or fail the next read. That is how the drain and reconciliation get
-//! tested against every way a submission can end (milestone 7).
+//! tested against every way a submission can end (milestone 9).
 //!
-//! Not modelled: holdings and balances, fees and fee legs, the memo-equals-reason
-//! check, and registry context. Those are tested where they are built.
+//! Holdings are modelled for an account once a test gives it some ([`FakeRail::fund`]):
+//! a batch then spends the holdings its legs name, all of them, and gets one back as
+//! change. A holding that isn't there makes the batch stale, as on Canton.
+//!
+//! Not modelled: who receives, the memo-equals-reason check, and registry context. Those
+//! are tested where they are built.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -26,10 +30,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use lg_core::canton_v3::{
     AgentPublicKey, CantonV3, Instrument, InstrumentId, PartyId, PaymentFields, RegistrationId,
 };
-use lg_core::{Decimals, SigningScheme};
+use lg_core::{Amount, Decimals, SigningScheme};
 use lg_rail::{
-    Batch, BatchId, Committed, ContractRef, Delegation, IntentRef, LedgerError, LedgerPosition,
-    Rail, RailId, RejectionKind, SignedPayment, UnknownKind,
+    Batch, BatchId, Committed, ContractRef, Delegation, Holding, IntentRef, Ledger, LedgerError,
+    LedgerPosition, Outcome, Rail, RailId, RejectionKind, SignedPayment, UnknownKind,
 };
 
 use crate::agent_key::TestAgentKey;
@@ -45,6 +49,11 @@ pub enum SubmitFault {
     /// Commit the batch, then lose the answer (a timeout on the way back). The money
     /// moved, but the caller can't know it.
     UnknownAfterCommit(UnknownKind),
+    /// Never answer, before the batch commits. A caller cut off here is a worker that died
+    /// before its batch reached the ledger.
+    SilentBeforeCommit,
+    /// Commit the batch, then never answer: a worker that died after it.
+    SilentAfterCommit,
 }
 
 #[derive(Debug, Clone)]
@@ -65,8 +74,14 @@ struct State {
     contracts: u64,
     /// Live delegations by registration id.
     live: HashMap<String, Live>,
+    /// What each funded account holds.
+    holdings: HashMap<String, Vec<Holding>>,
     /// Batch ids that committed, and what they returned.
     committed: HashMap<BatchId, Committed>,
+    /// Batch ids the ledger refused, and why.
+    refused: HashMap<BatchId, LedgerError>,
+    /// Every batch submitted, by its number of legs.
+    submissions: Vec<usize>,
     /// Every executed intent, in order: the ground truth tests compare against.
     executed: Vec<IntentRef>,
     submit_faults: VecDeque<SubmitFault>,
@@ -141,6 +156,34 @@ impl FakeRail {
         s.next_position();
     }
 
+    /// Gives `account` one more holding of `amount`, and answers with it.
+    pub fn fund(&self, account: &str, instrument: &Instrument, amount: Amount) -> Holding {
+        let mut s = self.state.lock().expect("state lock");
+        let holding = Holding {
+            contract: s.next_contract(),
+            instrument: instrument.clone(),
+            amount,
+        };
+        s.holdings
+            .entry(account.to_owned())
+            .or_default()
+            .push(holding.clone());
+        holding
+    }
+
+    /// Takes a holding away, as another transaction of its owner would.
+    pub fn spend_elsewhere(&self, account: &str, contract: &ContractRef) {
+        let mut s = self.state.lock().expect("state lock");
+        if let Some(held) = s.holdings.get_mut(account) {
+            held.retain(|holding| holding.contract != *contract);
+        }
+    }
+
+    /// How many legs each submitted batch had, in order, whatever became of it.
+    pub fn submissions(&self) -> Vec<usize> {
+        self.state.lock().expect("state lock").submissions.clone()
+    }
+
     /// Sets ledger time, in microseconds since the epoch.
     pub fn set_time_micros(&self, micros: i64) {
         self.state.lock().expect("state lock").time_micros = micros;
@@ -160,7 +203,7 @@ impl FakeRail {
             .push_back(fault);
     }
 
-    /// Makes the next delegation read fail with `error`.
+    /// Makes the next read (delegations, holdings) fail with `error`.
     pub fn fail_next_read(&self, error: LedgerError) {
         self.state
             .lock()
@@ -172,6 +215,51 @@ impl FakeRail {
     /// Every intent that executed, in order.
     pub fn executed(&self) -> Vec<IntentRef> {
         self.state.lock().expect("state lock").executed.clone()
+    }
+
+    /// Spends what the batch's legs name, on a funded account: all of it, against every
+    /// leg's amount and fees, giving the rest back as one holding per instrument.
+    fn spend(&self, s: &State, batch: &Batch) -> Result<Vec<(Instrument, Amount)>, LedgerError> {
+        let Some(held) = s.holdings.get(batch.sender()) else {
+            return Ok(Vec::new());
+        };
+        let mut pools: Vec<(Instrument, i128, i128)> = Vec::new();
+        let mut seen: Vec<&ContractRef> = Vec::new();
+        let mut add = |instrument: &Instrument, has: i128, needs: i128| match pools
+            .iter_mut()
+            .find(|(known, _, _)| known == instrument)
+        {
+            Some(pool) => {
+                pool.1 += has;
+                pool.2 += needs;
+            }
+            None => pools.push((instrument.clone(), has, needs)),
+        };
+        for leg in batch.legs() {
+            for input in &leg.inputs {
+                if seen.contains(&&input.contract) {
+                    continue;
+                }
+                seen.push(&input.contract);
+                if !held.contains(input) {
+                    return Err(rejected(RejectionKind::StaleContract, "CONTRACT_NOT_FOUND"));
+                }
+                add(&input.instrument, input.amount.units(), 0);
+            }
+            let SignedPayment::CantonV3 { fields, .. } = &leg.payment;
+            add(&fields.instrument, 0, fields.amount.get().units());
+            for fee in fields.fees.as_slice() {
+                add(&fee.instrument, 0, fee.amount.units());
+            }
+        }
+        pools
+            .into_iter()
+            .map(|(instrument, has, needs)| {
+                let change = Amount::from_units(has - needs)
+                    .map_err(|_| rejected(RejectionKind::LedgerRule, "Insufficient funds"))?;
+                Ok((instrument, change))
+            })
+            .collect()
     }
 
     /// Validates and applies the batch on a copy; commits the copy only if every leg
@@ -261,23 +349,104 @@ fn view(l: &Live) -> Delegation {
     }
 }
 
+impl Ledger for FakeRail {
+    async fn position(&self) -> Result<LedgerPosition, LedgerError> {
+        Ok(LedgerPosition(
+            self.state.lock().expect("state lock").position,
+        ))
+    }
+
+    async fn outcome(
+        &self,
+        command: &str,
+        _account: &str,
+        since: LedgerPosition,
+    ) -> Result<Outcome, LedgerError> {
+        let s = self.state.lock().expect("state lock");
+        let Ok(id) = BatchId::new(command) else {
+            return Ok(Outcome::Unseen);
+        };
+        if let Some(committed) = s.committed.get(&id) {
+            let seen = committed.position.is_none_or(|position| position > since);
+            return Ok(if seen {
+                Outcome::Committed(committed.clone())
+            } else {
+                Outcome::Unseen
+            });
+        }
+        Ok(s.refused
+            .get(&id)
+            .map_or(Outcome::Unseen, |error| Outcome::Rejected(error.clone())))
+    }
+}
+
 impl Rail for FakeRail {
     fn id(&self) -> RailId {
         RailId::Canton
     }
 
-    async fn delegation(&self, registration_id: &str) -> Result<Option<Delegation>, LedgerError> {
+    async fn delegations(&self, account: &str) -> Result<Vec<Delegation>, LedgerError> {
         let mut s = self.state.lock().expect("state lock");
         if let Some(error) = s.read_faults.pop_front() {
             return Err(error);
         }
-        Ok(s.live.get(registration_id).map(view))
+        Ok(s.live
+            .values()
+            .filter(|live| live.user.as_str() == account)
+            .map(view)
+            .collect())
+    }
+
+    async fn holdings(
+        &self,
+        account: &str,
+        instruments: &[Instrument],
+    ) -> Result<Vec<Holding>, LedgerError> {
+        let mut s = self.state.lock().expect("state lock");
+        if let Some(error) = s.read_faults.pop_front() {
+            return Err(error);
+        }
+        let held = s.holdings.get(account).into_iter().flatten();
+        Ok(held
+            .filter(|holding| instruments.contains(&holding.instrument))
+            .cloned()
+            .collect())
     }
 
     async fn submit(&self, batch: &Batch) -> Result<Committed, LedgerError> {
+        let answer = self.take(batch);
+        match answer {
+            Some(answer) => answer,
+            None => std::future::pending().await,
+        }
+    }
+}
+
+impl FakeRail {
+    /// Forgets which batches committed, as a participant that pruned its completions has.
+    pub fn forget_completions(&self) {
+        self.state.lock().expect("state lock").committed.clear();
+    }
+
+    /// What the ledger does with `batch`, and its answer; `None` when it never answers.
+    fn take(&self, batch: &Batch) -> Option<Result<Committed, LedgerError>> {
         let mut s = self.state.lock().expect("state lock");
+        s.submissions.push(batch.legs().len());
         let fault = s.submit_faults.pop_front();
-        match &fault {
+        if fault == Some(SubmitFault::SilentBeforeCommit) {
+            return None;
+        }
+        let answer = self.commit(&mut s, batch, fault.as_ref());
+        (fault != Some(SubmitFault::SilentAfterCommit)).then_some(answer)
+    }
+
+    fn commit(
+        &self,
+        s: &mut State,
+        batch: &Batch,
+        fault: Option<&SubmitFault>,
+    ) -> Result<Committed, LedgerError> {
+        match fault {
             Some(SubmitFault::Reject(kind)) => return Err(rejected(*kind, "injected")),
             Some(SubmitFault::UnknownBeforeCommit(kind)) => {
                 return Err(LedgerError::unknown(*kind, "injected, before commit"));
@@ -290,10 +459,38 @@ impl Rail for FakeRail {
                 "DUPLICATE_COMMAND",
             ));
         }
-        let (live, executed) = self.execute(&s, batch)?;
+        let outcome = self
+            .execute(s, batch)
+            .and_then(|done| self.spend(s, batch).map(|change| (done, change)));
+        let ((live, executed), change) = match outcome {
+            Ok(done) => done,
+            Err(error) => {
+                s.refused.insert(batch.id().clone(), error.clone());
+                return Err(error);
+            }
+        };
         let contracts_used = executed.len() as u64;
         s.live = live;
         s.contracts += contracts_used;
+        if s.holdings.contains_key(batch.sender()) {
+            let spent: Vec<ContractRef> = batch
+                .legs()
+                .iter()
+                .flat_map(|leg| leg.inputs.iter().map(|input| input.contract.clone()))
+                .collect();
+            let back: Vec<Holding> = change
+                .into_iter()
+                .filter(|(_, amount)| *amount > Amount::ZERO)
+                .map(|(instrument, amount)| Holding {
+                    contract: s.next_contract(),
+                    instrument,
+                    amount,
+                })
+                .collect();
+            let held = s.holdings.entry(batch.sender().to_owned()).or_default();
+            held.retain(|holding| !spent.contains(&holding.contract));
+            held.extend(back);
+        }
         let position = s.next_position();
         let committed = Committed {
             update_id: format!("fake-update-{}", position.0),
@@ -302,7 +499,7 @@ impl Rail for FakeRail {
         s.executed.extend(executed);
         s.committed.insert(batch.id().clone(), committed.clone());
         if let Some(SubmitFault::UnknownAfterCommit(kind)) = fault {
-            return Err(LedgerError::unknown(kind, "injected, after commit"));
+            return Err(LedgerError::unknown(*kind, "injected, after commit"));
         }
         Ok(committed)
     }

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instruments (rail, symbol, admin, ledger_id, decimals)\n         VALUES ('canton', $1, $2, $3, $4)\n         ON CONFLICT ON CONSTRAINT instruments_ledger_ref DO NOTHING\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d9ba6bf9d0e4ff560a46a4901e4ae4bad9701c63ffeb02cf46728784a1a193a9"
+}

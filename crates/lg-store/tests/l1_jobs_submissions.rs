@@ -499,7 +499,7 @@ async fn sub_04_a_drain_batch_writes_ahead_and_a_confirmation_that_beats_the_sub
     // The completion stream reports the commit before the submit call returns.
     let confirmed = Step::Confirmed {
         update_id: "update-1",
-        completion_offset: 50,
+        completion_offset: Some(50),
     };
     assert_eq!(
         advance(&mut conn, org, batch, confirmed).await,
@@ -551,7 +551,7 @@ async fn sub_04_a_drain_batch_writes_ahead_and_a_confirmation_that_beats_the_sub
     );
     let done = Step::Confirmed {
         update_id: "update-2",
-        completion_offset: 60,
+        completion_offset: Some(60),
     };
     assert_eq!(advance(&mut conn, org, next, done).await, Advanced::Moved);
     assert_eq!(
@@ -597,7 +597,7 @@ async fn sub_05_reconcilers_racing_take_only_in_flight_submissions_past_their_le
         .unwrap();
     let done = Step::Confirmed {
         update_id: "update-d",
-        completion_offset: 9,
+        completion_offset: Some(9),
     };
     assert_eq!(
         advance(&mut conn, org, settled, done).await,
@@ -611,8 +611,8 @@ async fn sub_05_reconcilers_racing_take_only_in_flight_submissions_past_their_le
     let mut a = pool.acquire().await.unwrap();
     let mut b = pool.acquire().await.unwrap();
     let (took_a, took_b) = tokio::join!(
-        submissions::take_in_flight(&mut a, lease("reconcile-a", MINUTE_MS), 10),
-        submissions::take_in_flight(&mut b, lease("reconcile-b", MINUTE_MS), 10),
+        submissions::take_in_flight(&mut a, "drain", lease("reconcile-a", MINUTE_MS), 10),
+        submissions::take_in_flight(&mut b, "drain", lease("reconcile-b", MINUTE_MS), 10),
     );
     let (took_a, took_b) = (took_a.unwrap(), took_b.unwrap());
     let ids_a: BTreeSet<SubmissionId> = took_a.iter().map(|s| s.id).collect();
@@ -639,7 +639,7 @@ async fn sub_05_reconcilers_racing_take_only_in_flight_submissions_past_their_le
         (Status::Submitted, Some("update-c"))
     );
     assert!(
-        submissions::take_in_flight(&mut a, lease("reconcile-c", MINUTE_MS), 10)
+        submissions::take_in_flight(&mut a, "drain", lease("reconcile-c", MINUTE_MS), 10)
             .await
             .unwrap()
             .is_empty(),

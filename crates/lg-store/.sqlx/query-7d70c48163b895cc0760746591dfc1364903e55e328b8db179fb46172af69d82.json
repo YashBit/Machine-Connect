@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.id, n.symbol, n.decimals, b.per_payment_limit::text AS \"per_payment!\",\n                  b.daily_limit::text AS \"daily!\", b.max_fee::text AS \"max_fee!\",\n                  b.duplicate_window_seconds\n           FROM budgets b\n           JOIN instruments n ON n.id = b.instrument_id\n           WHERE b.organisation_id = $1 AND b.agent_id = $2\n           ORDER BY n.symbol",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "symbol",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "decimals",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 3,
+        "name": "per_payment!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "daily!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "max_fee!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "duplicate_window_seconds",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "7d70c48163b895cc0760746591dfc1364903e55e328b8db179fb46172af69d82"
+}

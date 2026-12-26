@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.id, n.symbol, n.admin AS \"admin!\", n.ledger_id, n.decimals\n           FROM instruments n\n           WHERE n.rail = 'canton' AND n.id IN (\n               SELECT instrument_id FROM intents\n               WHERE organisation_id = $1 AND rail = 'canton' AND status = 'pending'\n               UNION\n               SELECT f.instrument_id FROM intent_fees f\n               JOIN intents i ON i.id = f.intent_id\n               WHERE i.organisation_id = $1 AND i.rail = 'canton' AND i.status = 'pending')\n           ORDER BY n.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "symbol",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "admin!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "ledger_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "decimals",
+        "type_info": "Int2"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "5f51947702d3c97bac655952c0cb35096f6f0d6529261b520d047d494e448619"
+}

@@ -30,7 +30,8 @@ pub struct Config {
     /// The pepper API keys are hashed under (`LG_API_KEY_PEPPER`, hex, at least 32
     /// bytes; `LG_API_KEY_PEPPER_VERSION`, default 1).
     pub pepper: Pepper,
-    /// Onboarding's timings (`LG_SIGNING_REQUEST_TTL_SECONDS`, `LG_INSTANCE`).
+    /// Onboarding's timings (`LG_SIGNING_REQUEST_TTL_SECONDS`, `LG_INSTANCE`). The worker
+    /// takes its name from here too.
     pub onboarding: Settings,
     /// The participant, if this process talks to Canton (`CANTON_PARTICIPANT_URL`).
     /// The admin commands don't.
@@ -47,6 +48,16 @@ pub struct CantonConfig {
     pub participant_url: String,
     /// The synchronizer accounts are opened on (`CANTON_SYNCHRONIZER_ID`).
     pub synchronizer: String,
+    /// The party that submits agents' payments and that every delegation names
+    /// (`CANTON_PROVIDER_PARTY`): C8's validator party.
+    pub provider: String,
+    /// The DSO party, Canton Coin's administrator (`CANTON_DSO_PARTY`).
+    pub dso: String,
+    /// The ledger user the token belongs to (`CANTON_USER_ID`). Empty: the participant
+    /// reads it from the token.
+    pub user_id: String,
+    /// Canton Coin's transfer registry (`CANTON_REGISTRY_URL`): the DSO's Scan.
+    pub registry_url: String,
     /// Where tokens come from.
     pub auth: CantonAuth,
 }
@@ -123,6 +134,10 @@ impl Config {
                 Some(CantonConfig {
                     participant_url,
                     synchronizer: required("CANTON_SYNCHRONIZER_ID")?,
+                    provider: required("CANTON_PROVIDER_PARTY")?,
+                    dso: required("CANTON_DSO_PARTY")?,
+                    user_id: get("CANTON_USER_ID").unwrap_or_default(),
+                    registry_url: required("CANTON_REGISTRY_URL")?,
                     auth,
                 })
             }
@@ -261,9 +276,22 @@ mod tests {
             ("CANTON_PARTICIPANT_URL", "http://localhost:7575"),
             ("CANTON_SYNCHRONIZER_ID", "global-domain::1220"),
             ("CANTON_TOKEN", "dev-token"),
+            ("CANTON_PROVIDER_PARTY", "c8-validator::1220"),
+            ("CANTON_DSO_PARTY", "DSO::1220"),
+            ("CANTON_REGISTRY_URL", "http://scan.localhost:4000"),
         ]);
         let with_canton = config(&canton).unwrap().canton.unwrap();
         assert_eq!(with_canton.synchronizer, "global-domain::1220");
+        assert_eq!(with_canton.provider, "c8-validator::1220");
+        assert_eq!(with_canton.user_id, "");
+        for name in [
+            "CANTON_PROVIDER_PARTY",
+            "CANTON_DSO_PARTY",
+            "CANTON_REGISTRY_URL",
+        ] {
+            let without: Vec<_> = canton.iter().copied().filter(|(n, _)| *n != name).collect();
+            assert_eq!(config(&without).err(), Some(ConfigError::Missing(name)));
+        }
         assert!(matches!(with_canton.auth, CantonAuth::Static(_)));
 
         assert_eq!(

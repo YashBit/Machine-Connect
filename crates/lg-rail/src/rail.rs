@@ -3,9 +3,11 @@
 //! Shaped by what wallet-backend's signed batch actually asks of the ledger:
 //! `signed_batch/ledger.py` reads a delegation's live state (contract, key,
 //! registration, nonce, creating offset); `drain.py` submits one batch and then needs
-//! only the delegation nonce to reconcile. So a rail does two things for the money
-//! path: [`Rail::delegation`] and [`Rail::submit`]. Onboarding and agent registration
-//! differ too much between rails to share a method; each rail crate exposes its own.
+//! only the delegation nonce to reconcile. So for the money path a rail reads an
+//! account's delegations and holdings, and submits a batch ([`Rail`]). What became of a
+//! command, and where the ledger is now, is asked the same way for a batch and for an
+//! organisation-signed action: [`Ledger`], which [`Rail`] and
+//! [`crate::authority::Authority`] both build on.
 //!
 //! Every error a rail returns is already a [`LedgerError`]: the rail decides
 //! *definitely rejected* or *outcome unknown*, so nothing above it ever sees HTTP
@@ -15,10 +17,12 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
+use std::sync::Arc;
 
 use thiserror::Error;
 
-use lg_core::canton_v3::{AgentSignature, PaymentFields};
+use lg_core::Amount;
+use lg_core::canton_v3::{AgentSignature, Instrument, PaymentFields};
 
 use crate::error::LedgerError;
 
@@ -213,6 +217,17 @@ impl SignedPayment {
     }
 }
 
+/// Something an account can spend: on Canton, one holding contract.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holding {
+    /// The contract.
+    pub contract: ContractRef,
+    /// What it holds.
+    pub instrument: Instrument,
+    /// How much of it.
+    pub amount: Amount,
+}
+
 /// One payment in a batch, with what the rail needs to execute it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leg {
@@ -223,9 +238,9 @@ pub struct Leg {
     pub delegation: ContractRef,
     /// The signed payment.
     pub payment: SignedPayment,
-    /// What the payment spends (Canton: the holdings reserved at admission). Empty on
-    /// account-based rails.
-    pub inputs: Vec<ContractRef>,
+    /// What the payment and its fees spend (Canton: the holdings reserved at
+    /// admission). Empty on account-based rails.
+    pub inputs: Vec<Holding>,
 }
 
 /// A batch: one organisation's legs, at most [`MAX_LEGS`], each registration's legs
@@ -298,28 +313,120 @@ pub struct Committed {
     pub position: Option<LedgerPosition>,
 }
 
+/// What became of a command we sent, as the ledger records it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// It committed.
+    Committed(Committed),
+    /// The ledger refused it: nothing executed. Always *definitely rejected*.
+    Rejected(LedgerError),
+    /// The ledger has no answer for it yet. It may still be on its way, or it never
+    /// arrived; only time, or the ledger's state, tells which.
+    Unseen,
+}
+
+/// What every use of a ledger needs: where it is, and what became of a command.
+pub trait Ledger: Send + Sync {
+    /// Where the ledger is now. Recorded before a command is sent, so a later check
+    /// knows where to start reading (the write-ahead).
+    fn position(&self) -> impl Future<Output = Result<LedgerPosition, LedgerError>> + Send;
+
+    /// What became of `command`, sent for `account` after `since`. For a batch the
+    /// command is its [`BatchId`]; for an organisation-signed action, the request's id.
+    fn outcome(
+        &self,
+        command: &str,
+        account: &str,
+        since: LedgerPosition,
+    ) -> impl Future<Output = Result<Outcome, LedgerError>> + Send;
+}
+
 /// What the money path needs from a ledger.
 ///
 /// Every implementation must pass the conformance suite in `lg-testkit`
 /// (`lg_testkit::conformance`): above all, submitting the same [`BatchId`] twice
 /// never executes twice, and a refusal is only ever reported as *definitely
 /// rejected* when nothing executed.
-pub trait Rail: Send + Sync {
+pub trait Rail: Ledger {
     /// Which ledger this is.
     fn id(&self) -> RailId;
 
-    /// The live delegation for `registration_id`, or `None` when there is none (never
-    /// registered, revoked or archived).
+    /// Every live delegation `account` has granted to our provider.
+    fn delegations(
+        &self,
+        account: &str,
+    ) -> impl Future<Output = Result<Vec<Delegation>, LedgerError>> + Send;
+
+    /// `account`'s live delegation for `registration_id`, or `None` when there is none
+    /// (never registered, revoked or archived).
     fn delegation(
         &self,
+        account: &str,
         registration_id: &str,
-    ) -> impl Future<Output = Result<Option<Delegation>, LedgerError>> + Send;
+    ) -> impl Future<Output = Result<Option<Delegation>, LedgerError>> + Send {
+        async move {
+            let delegations = self.delegations(account).await?;
+            Ok(delegations
+                .into_iter()
+                .filter(|d| d.registration_id == registration_id)
+                .max_by_key(|d| d.nonce))
+        }
+    }
+
+    /// What `account` can spend now of `instruments`: nothing locked, nothing in any
+    /// other instrument.
+    fn holdings(
+        &self,
+        account: &str,
+        instruments: &[Instrument],
+    ) -> impl Future<Output = Result<Vec<Holding>, LedgerError>> + Send;
 
     /// Submits `batch`. Either every leg executes or none does (Canton). `Ok` means
     /// committed. An error is already classified: *definitely rejected* only if
     /// nothing executed; anything uncertain, including "already submitted", is
     /// *outcome unknown*.
     fn submit(&self, batch: &Batch) -> impl Future<Output = Result<Committed, LedgerError>> + Send;
+}
+
+impl<L: Ledger> Ledger for Arc<L> {
+    fn position(&self) -> impl Future<Output = Result<LedgerPosition, LedgerError>> + Send {
+        L::position(self)
+    }
+
+    fn outcome(
+        &self,
+        command: &str,
+        account: &str,
+        since: LedgerPosition,
+    ) -> impl Future<Output = Result<Outcome, LedgerError>> + Send {
+        L::outcome(self, command, account, since)
+    }
+}
+
+/// A rail shared by several users of it: one client, one token cache.
+impl<R: Rail> Rail for Arc<R> {
+    fn id(&self) -> RailId {
+        R::id(self)
+    }
+
+    fn delegations(
+        &self,
+        account: &str,
+    ) -> impl Future<Output = Result<Vec<Delegation>, LedgerError>> + Send {
+        R::delegations(self, account)
+    }
+
+    fn holdings(
+        &self,
+        account: &str,
+        instruments: &[Instrument],
+    ) -> impl Future<Output = Result<Vec<Holding>, LedgerError>> + Send {
+        R::holdings(self, account, instruments)
+    }
+
+    fn submit(&self, batch: &Batch) -> impl Future<Output = Result<Committed, LedgerError>> + Send {
+        R::submit(self, batch)
+    }
 }
 
 #[cfg(test)]

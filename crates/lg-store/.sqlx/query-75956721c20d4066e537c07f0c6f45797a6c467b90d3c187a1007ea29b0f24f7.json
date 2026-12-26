@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO receivers AS r (organisation_id, rail, address, label)\n         VALUES ($1, $2, $3, $4)\n         ON CONFLICT ON CONSTRAINT receivers_address DO UPDATE\n             SET label = CASE WHEN r.removed_at IS NULL THEN r.label ELSE EXCLUDED.label END,\n                 removed_at = NULL\n         RETURNING label",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "label",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "75956721c20d4066e537c07f0c6f45797a6c467b90d3c187a1007ea29b0f24f7"
+}

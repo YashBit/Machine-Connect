@@ -17,6 +17,10 @@
 //!    `submitted`; the next read finishes it: if the party is visible, done; if not, the
 //!    stored signed topology goes again, which can't make a second party.
 //!
+//! Everything else the organisation signs (deposits, agents) is a prepared transaction:
+//! [`crate::grants`] and [`crate::agents`] (milestone 7). They share this file's way of
+//! signing: check, write ahead, carry out.
+//!
 //! No transaction is ever open across a ledger call (rule 2), and the database's clock
 //! decides expiry and leases (rule 8).
 
@@ -34,21 +38,22 @@ use lg_store::{PgPool, StoreError, Uuid, api_keys, constraint};
 
 use crate::keys::{self, Pepper};
 use crate::organisation_api::{
-    Caller, OpenAccount, OrgError, OrganisationApi, RailAccountView, Role, SigningContent,
-    SigningRequestView,
+    AgentView, BudgetView, Caller, OpenAccount, OrgError, OrganisationApi, RailAccountView,
+    ReceiverView, RegisterAgent, Role, SigningContent, SigningRequestView,
 };
 
 /// The one rail in v0.1.
-const CANTON: &str = "canton";
+pub(crate) const CANTON: &str = "canton";
 /// How an expired request is recorded when a new opening replaces it.
-const EXPIRED: &str = r#"{"failure": "expired"}"#;
+pub(crate) const EXPIRED: &str = r#"{"failure": "expired"}"#;
 
 /// How long things may take.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// How long a signing request waits for its signature.
     pub request_ttl: Duration,
-    /// How long a sender holds a submission before another may finish it.
+    /// How long a sender holds a submission before another may finish it. Longer than a
+    /// submission may wait for its outcome, so no one finishes what is still being sent.
     pub lease: Duration,
     /// This process's name, as a lease owner: 1 to 128 bytes.
     pub instance: String,
@@ -58,7 +63,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             request_ttl: Duration::from_secs(600),
-            lease: Duration::from_secs(60),
+            lease: Duration::from_secs(150),
             instance: "lg-api".to_owned(),
         }
     }
@@ -66,10 +71,10 @@ impl Default for Settings {
 
 /// The organisation's use cases over the database and a rail.
 pub struct Onboarding<A> {
-    pool: PgPool,
-    authority: A,
+    pub(crate) pool: PgPool,
+    pub(crate) authority: A,
     pepper: Pepper,
-    settings: Settings,
+    pub(crate) settings: Settings,
 }
 
 impl<A: Authority> Onboarding<A> {
@@ -141,6 +146,7 @@ impl<A: Authority> Onboarding<A> {
         let new = NewSigningRequest {
             organisation,
             rail_account: account,
+            agent: None,
             purpose: Purpose::OpenAccount,
             party_id: &proposal.ledger_ref,
             summary: &proposal.summary,
@@ -165,8 +171,10 @@ impl<A: Authority> Onboarding<A> {
             .map_err(store)?
             .ok_or(OrgError::NotFound)?;
         drop(conn);
-        if account.status == AccountStatus::Pending {
-            self.settle_opening(organisation, &account).await?;
+        match account.status {
+            AccountStatus::Pending => self.settle_opening(organisation, &account).await?,
+            AccountStatus::Active => self.settle_deposits(&account).await?,
+            AccountStatus::Failed => {}
         }
         self.account_view(organisation, id).await
     }
@@ -179,19 +187,8 @@ impl<A: Authority> Onboarding<A> {
             .await
             .map_err(store)?
             .ok_or(OrgError::NotFound)?;
-        let unsettled =
-            request.purpose == Purpose::OpenAccount && request.status == RequestStatus::Submitted;
-        let account = if unsettled {
-            rail_accounts::get(&mut conn, organisation, request.rail_account)
-                .await
-                .map_err(store)?
-        } else {
-            None
-        };
         drop(conn);
-        if let Some(account) = account {
-            self.settle_opening(organisation, &account).await?;
-        }
+        self.settle_request(&request).await?;
         self.request_view(organisation, id).await
     }
 
@@ -219,12 +216,6 @@ impl<A: Authority> Onboarding<A> {
                 ));
             }
             _ => return Err(already_signed()),
-        }
-        if request.purpose != Purpose::OpenAccount {
-            return Err(OrgError::Internal(format!(
-                "{} arrives in milestone 7",
-                request.purpose.as_str()
-            )));
         }
         let key = request
             .public_key
@@ -267,13 +258,40 @@ impl<A: Authority> Onboarding<A> {
         }
         tx.commit().await.map_err(db)?;
 
-        let outcome = self
-            .authority
-            .open_account(&proposal_of(&request), &signature)
-            .await;
-        self.finish_opening(organisation, request.rail_account, id, outcome)
-            .await?;
+        if request.purpose == Purpose::OpenAccount {
+            let outcome = self
+                .authority
+                .open_account(&proposal_of(&request), &signature)
+                .await;
+            self.finish_opening(organisation, request.rail_account, id, outcome)
+                .await?;
+        } else {
+            let outcome = self
+                .authority
+                .execute(&command(id), &proposal_of(&request), &signature)
+                .await;
+            self.finish_command(&request, outcome).await?;
+        }
         self.request_view(organisation, id).await
+    }
+
+    /// Finishes a request whose outcome was still unknown, if no one else is on it (D76).
+    pub(crate) async fn settle_request(&self, request: &SigningRequest) -> Result<(), OrgError> {
+        if request.status != RequestStatus::Submitted {
+            return Ok(());
+        }
+        if request.purpose != Purpose::OpenAccount {
+            return self.settle_command(request).await;
+        }
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        let account = rail_accounts::get(&mut conn, request.organisation, request.rail_account)
+            .await
+            .map_err(store)?;
+        drop(conn);
+        match account {
+            Some(account) => self.settle_opening(request.organisation, &account).await,
+            None => Ok(()),
+        }
     }
 
     /// Before a new opening: an account still waiting for its signature or the ledger is a
@@ -311,15 +329,19 @@ impl<A: Authority> Onboarding<A> {
         }
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Some(request) = request.filter(|r| r.status == RequestStatus::Expired) {
-            submissions::advance(
+            let given_up = submissions::advance(
                 &mut tx,
                 organisation,
                 request.id,
-                Step::Failed,
+                Step::Abandoned,
                 Some(EXPIRED),
             )
             .await
             .map_err(store)?;
+            // A signature sent just before the expiry got there first.
+            if given_up != Advanced::Moved {
+                return Err(already_signed());
+            }
         }
         rail_accounts::fail(&mut tx, organisation, account.id)
             .await
@@ -385,7 +407,7 @@ impl<A: Authority> Onboarding<A> {
             Ok(()) => {
                 let mut tx = self.pool.begin().await.map_err(db)?;
                 let advanced =
-                    submissions::advance(&mut tx, organisation, request, Step::Allocated, None)
+                    submissions::advance(&mut tx, organisation, request, Step::Observed, None)
                         .await
                         .map_err(store)?;
                 if matches!(
@@ -431,22 +453,26 @@ impl<A: Authority> Onboarding<A> {
             .await
             .map_err(store)?
             .ok_or(OrgError::NotFound)?;
-        let waiting =
-            signing_requests::latest_for_account(&mut conn, organisation, id, Purpose::OpenAccount)
-                .await
-                .map_err(store)?
-                .filter(|request| request.status == RequestStatus::AwaitingSignature);
+        // An account waits for one signature at a time: its opening's, then deposits'.
+        let purpose = match account.status {
+            AccountStatus::Active => Purpose::AcceptDeposits,
+            _ => Purpose::OpenAccount,
+        };
+        let waiting = signing_requests::latest_for_account(&mut conn, organisation, id, purpose)
+            .await
+            .map_err(store)?
+            .filter(|request| request.status == RequestStatus::AwaitingSignature);
         Ok(RailAccountView {
             rail_account_id: id.0.to_string(),
             rail: account.rail,
             party_id: Some(account.ledger_ref),
             status: account.status,
-            accepts_deposits: false,
+            accepts_deposits: account.accepts_deposits,
             signing_request: waiting.map(view_of_request),
         })
     }
 
-    async fn request_view(
+    pub(crate) async fn request_view(
         &self,
         organisation: OrganisationId,
         id: SubmissionId,
@@ -459,7 +485,7 @@ impl<A: Authority> Onboarding<A> {
             .ok_or(OrgError::NotFound)
     }
 
-    fn lease(&self) -> Lease<'_> {
+    pub(crate) fn lease(&self) -> Lease<'_> {
         Lease {
             owner: &self.settings.instance,
             ttl: self.settings.lease,
@@ -504,17 +530,76 @@ impl<A: Authority> OrganisationApi for Onboarding<A> {
     ) -> impl Future<Output = Result<SigningRequestView, OrgError>> + Send {
         self.sign_request(caller, signing_request_id, signature_hex)
     }
+
+    fn accept_deposits(
+        &self,
+        caller: &Caller,
+        rail_account_id: &str,
+    ) -> impl Future<Output = Result<SigningRequestView, OrgError>> + Send {
+        self.ask_for_deposits(caller, rail_account_id)
+    }
+
+    fn register_agent(
+        &self,
+        caller: &Caller,
+        request: RegisterAgent,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send {
+        self.register(caller, request)
+    }
+
+    fn agents(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<AgentView>, OrgError>> + Send {
+        self.list_agents(caller)
+    }
+
+    fn agent(
+        &self,
+        caller: &Caller,
+        agent_id: &str,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send {
+        self.one_agent(caller, agent_id)
+    }
+
+    fn revoke_agent(
+        &self,
+        caller: &Caller,
+        agent_id: &str,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send {
+        self.revoke(caller, agent_id)
+    }
+
+    fn budgets(
+        &self,
+        caller: &Caller,
+        agent_id: &str,
+    ) -> impl Future<Output = Result<Vec<BudgetView>, OrgError>> + Send {
+        self.agent_budgets(caller, agent_id)
+    }
+
+    fn receivers(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<ReceiverView>, OrgError>> + Send {
+        self.allowlist(caller)
+    }
+}
+
+/// The ledger command a request is: its own id.
+pub(crate) fn command(id: SubmissionId) -> String {
+    id.0.to_string()
 }
 
 /// The caller's organisation, whatever its role.
-fn organisation(caller: &Caller) -> Result<OrganisationId, OrgError> {
+pub(crate) fn organisation(caller: &Caller) -> Result<OrganisationId, OrgError> {
     Uuid::parse_str(&caller.organisation_id)
         .map(OrganisationId)
         .map_err(|_| OrgError::Unauthenticated)
 }
 
 /// The caller's organisation, if the caller is an owner (D67).
-fn owner(caller: &Caller) -> Result<OrganisationId, OrgError> {
+pub(crate) fn owner(caller: &Caller) -> Result<OrganisationId, OrgError> {
     let organisation = organisation(caller)?;
     match caller.role {
         Role::Owner => Ok(organisation),
@@ -522,7 +607,7 @@ fn owner(caller: &Caller) -> Result<OrganisationId, OrgError> {
     }
 }
 
-fn parse_id(text: &str) -> Option<Uuid> {
+pub(crate) fn parse_id(text: &str) -> Option<Uuid> {
     Uuid::parse_str(text).ok()
 }
 
@@ -530,26 +615,27 @@ fn conflict_live() -> OrgError {
     OrgError::Conflict("This organisation already has a live account on canton.".to_owned())
 }
 
-fn already_signed() -> OrgError {
+pub(crate) fn already_signed() -> OrgError {
     OrgError::Conflict("This request was already signed.".to_owned())
 }
 
-fn stored_signature(request: &SigningRequest) -> Option<[u8; 64]> {
+pub(crate) fn stored_signature(request: &SigningRequest) -> Option<[u8; 64]> {
     request.signature.as_deref()?.try_into().ok()
 }
 
 /// The proposal a stored request was made from: what goes to the ledger with the
 /// signature, exactly as the organisation was shown it.
-fn proposal_of(request: &SigningRequest) -> Proposal {
+pub(crate) fn proposal_of(request: &SigningRequest) -> Proposal {
     Proposal {
         ledger_ref: request.party_id.clone(),
         hash: request.hash.clone(),
         content: request.content.clone(),
+        hashing_scheme: request.hashing_scheme_version.clone(),
         summary: request.summary.clone(),
     }
 }
 
-fn view_of_request(request: SigningRequest) -> SigningRequestView {
+pub(crate) fn view_of_request(request: SigningRequest) -> SigningRequestView {
     let failure = match request.status {
         RequestStatus::Failed => request.failure,
         _ => None,
@@ -580,7 +666,7 @@ fn view_of_request(request: SigningRequest) -> SigningRequestView {
 
 /// A database failure, as the organisation sees it: retry if the database was busy or
 /// away; anything else is a bug.
-fn store(error: StoreError) -> OrgError {
+pub(crate) fn store(error: StoreError) -> OrgError {
     match error {
         StoreError::Unavailable(detail) | StoreError::Retry(detail) => {
             OrgError::Unavailable(detail)
@@ -589,14 +675,14 @@ fn store(error: StoreError) -> OrgError {
     }
 }
 
-fn db<E: Into<StoreError>>(error: E) -> OrgError {
+pub(crate) fn db<E: Into<StoreError>>(error: E) -> OrgError {
     store(error.into())
 }
 
 /// A ledger failure, as the organisation sees it: an unknown outcome, or a busy ledger,
 /// is worth retrying; a definite refusal of what we asked is a bug or a configuration
 /// problem.
-fn ledger(error: LedgerError) -> OrgError {
+pub(crate) fn ledger(error: LedgerError) -> OrgError {
     match error.rejection_kind() {
         None | Some(RejectionKind::Busy) => OrgError::Unavailable(error.detail().to_owned()),
         Some(_) => OrgError::Internal(error.detail().to_owned()),

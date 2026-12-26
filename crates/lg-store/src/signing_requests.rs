@@ -111,6 +111,8 @@ pub struct NewSigningRequest<'a> {
     pub organisation: OrganisationId,
     /// The account it acts for.
     pub rail_account: RailAccountId,
+    /// The agent, for an agent's grant or revocation.
+    pub agent: Option<AgentId>,
     /// What signing does.
     pub purpose: Purpose,
     /// The party it acts as.
@@ -163,23 +165,38 @@ pub struct SigningRequest {
     /// True when no worker holds the submission now: its lease ran out, or it never had
     /// one.
     pub lease_free: bool,
+    /// Once sent: where the ledger was just before (the write-ahead).
+    pub offset_lower_bound: Option<i64>,
 }
 
-/// Records a request: a submission, prepared with the hash, and what is to be signed.
-/// Run it inside the caller's transaction.
+/// Records a request together with its submission: for a proposal the ledger makes
+/// without a command id (a topology). Run it inside the caller's transaction.
 pub async fn create(
     conn: &mut PgConnection,
     request: &NewSigningRequest<'_>,
 ) -> Result<SubmissionId, StoreError> {
-    let organisation = request.organisation;
     let id = submissions::create(
         &mut *conn,
-        organisation,
+        request.organisation,
         request.purpose.as_str(),
         Start::Prepare,
         None,
     )
     .await?;
+    record(conn, id, request).await?;
+    Ok(id)
+}
+
+/// Records a request for the submission `id`, which is still `prepare_allowed`: it is
+/// prepared with the hash (the prepare guard), and what is to be signed is kept. A
+/// prepared transaction covers its command id, so its submission exists before the
+/// ledger prepares it. Run it inside the caller's transaction.
+pub async fn record(
+    conn: &mut PgConnection,
+    id: SubmissionId,
+    request: &NewSigningRequest<'_>,
+) -> Result<(), StoreError> {
+    let organisation = request.organisation;
     let prepared = Step::Prepared {
         prepared_hash: request.hash,
     };
@@ -192,14 +209,15 @@ pub async fn create(
         }
     }
     sqlx::query!(
-        "INSERT INTO signing_requests (id, organisation_id, rail, rail_account_id, purpose,
-                                       party_id, summary, hash, content, hashing_scheme_version,
-                                       expires_at)
-         VALUES ($1, $2, 'canton', $3, $4, $5, $6, $7, $8, $9,
-                 now() + $10::bigint * interval '1 millisecond')",
+        "INSERT INTO signing_requests (id, organisation_id, rail, rail_account_id, agent_id,
+                                       purpose, party_id, summary, hash, content,
+                                       hashing_scheme_version, expires_at)
+         VALUES ($1, $2, 'canton', $3, $4, $5, $6, $7, $8, $9, $10,
+                 now() + $11::bigint * interval '1 millisecond')",
         id.0,
         organisation.0,
         request.rail_account.0,
+        request.agent.map(|agent| agent.0),
         request.purpose.as_str(),
         request.party_id,
         request.summary,
@@ -210,7 +228,7 @@ pub async fn create(
     )
     .execute(conn)
     .await?;
-    Ok(id)
+    Ok(())
 }
 
 /// One of the organisation's requests. `None` for another organisation's.
@@ -236,7 +254,8 @@ pub async fn get(
                    END AS "status!",
                    CASE WHEN s.status = 'failed' THEN s.detail ->> 'failure' END AS "failure?",
                    r.signature, a.public_key,
-                   (s.lease_until IS NULL OR s.lease_until < now()) AS "lease_free!"
+                   (s.lease_until IS NULL OR s.lease_until < now()) AS "lease_free!",
+                   s.offset_lower_bound
             FROM signing_requests AS r
             JOIN submissions AS s ON s.organisation_id = r.organisation_id AND s.id = r.id
             JOIN rail_accounts AS a
@@ -267,6 +286,7 @@ pub async fn get(
         signature: row.signature,
         public_key: row.public_key,
         lease_free: row.lease_free,
+        offset_lower_bound: row.offset_lower_bound,
     }))
 }
 
@@ -292,6 +312,53 @@ pub async fn latest_for_account(
         Some(id) => get(conn, organisation, SubmissionId(id)).await,
         None => Ok(None),
     }
+}
+
+/// The newest request with `purpose` for the agent, if any.
+pub async fn latest_for_agent(
+    conn: &mut PgConnection,
+    organisation: OrganisationId,
+    agent: AgentId,
+    purpose: Purpose,
+) -> Result<Option<SigningRequest>, StoreError> {
+    let id: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT id FROM signing_requests
+         WHERE organisation_id = $1 AND agent_id = $2 AND purpose = $3
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1",
+        organisation.0,
+        agent.0,
+        purpose.as_str(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    match id {
+        Some(id) => get(conn, organisation, SubmissionId(id)).await,
+        None => Ok(None),
+    }
+}
+
+/// Up to `limit` requests that were signed and sent, whose outcome isn't known, and that
+/// no one holds now: what a worker finishes when no one asks (D76).
+pub async fn unsettled(
+    conn: &mut PgConnection,
+    limit: i64,
+) -> Result<Vec<(OrganisationId, SubmissionId)>, StoreError> {
+    let rows = sqlx::query!(
+        "SELECT r.organisation_id, r.id FROM signing_requests r
+         JOIN submissions s ON s.id = r.id
+         WHERE s.status IN ('preflight', 'submitted')
+           AND (s.lease_until IS NULL OR s.lease_until < now())
+         ORDER BY s.lease_until NULLS FIRST, r.id
+         LIMIT $1",
+        limit,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (OrganisationId(row.organisation_id), SubmissionId(row.id)))
+        .collect())
 }
 
 /// Keeps the organisation's signature. `false`: it already has one, and nothing changed.

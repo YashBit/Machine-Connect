@@ -7,14 +7,109 @@
 //!   takes a transaction.
 //! - The rolling window is the last 24 hours by the database's clock (rule 8): open
 //!   and posted holds count against the daily limit, voided ones don't.
+//! - [`create`] gives an agent its budgets when it is registered, and [`of_agent`] shows
+//!   them with what the rolling day has used.
 //! - [`settle_holds`] posts an intent's holds when it executes, or voids them when it
 //!   is dropped. Each hold is settled at most once.
 
 use lg_core::{Amount, Reason};
 use sqlx::{PgConnection, Postgres, Transaction};
 
-use crate::ids::{AgentId, BudgetId, HoldId, IntentId, OrganisationId};
+use crate::ids::{AgentId, BudgetId, HoldId, InstrumentId, IntentId, OrganisationId};
+use crate::instruments::decimals;
 use crate::{StoreError, units};
+
+/// A budget to give an agent in one instrument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewBudget {
+    /// The agent's organisation.
+    pub organisation: OrganisationId,
+    /// The agent.
+    pub agent: AgentId,
+    /// The instrument: one budget each.
+    pub instrument: InstrumentId,
+    /// The most one payment may be, above zero.
+    pub per_payment: Amount,
+    /// The most in any 24 hours, fees included; at least `per_payment`.
+    pub daily: Amount,
+    /// The most one payment may pay in fees.
+    pub max_fee: Amount,
+    /// How far back the duplicate check looks, in seconds; 0 turns it off.
+    pub duplicate_window_seconds: i32,
+}
+
+/// Gives an agent a budget. Run it inside the transaction that registers the agent.
+pub async fn create(conn: &mut PgConnection, budget: &NewBudget) -> Result<BudgetId, StoreError> {
+    let id = sqlx::query_scalar!(
+        "INSERT INTO budgets (organisation_id, agent_id, instrument_id, per_payment_limit,
+                              daily_limit, max_fee, duplicate_window_seconds)
+         VALUES ($1, $2, $3, $4::text::numeric, $5::text::numeric, $6::text::numeric, $7)
+         RETURNING id",
+        budget.organisation.0,
+        budget.agent.0,
+        budget.instrument.0,
+        units::to_db(budget.per_payment),
+        units::to_db(budget.daily),
+        units::to_db(budget.max_fee),
+        budget.duplicate_window_seconds,
+    )
+    .fetch_one(conn)
+    .await?;
+    Ok(BudgetId(id))
+}
+
+/// An agent's budget, and how much of its rolling day is used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BudgetUse {
+    /// The instrument's symbol.
+    pub symbol: String,
+    /// The instrument's decimals.
+    pub decimals: u8,
+    /// The most one payment may be.
+    pub per_payment: Amount,
+    /// The most in any 24 hours.
+    pub daily: Amount,
+    /// The most one payment may pay in fees.
+    pub max_fee: Amount,
+    /// How far back the duplicate check looks, in seconds.
+    pub duplicate_window_seconds: i32,
+    /// What the last 24 hours hold: open and posted holds.
+    pub used: Amount,
+}
+
+/// The agent's budgets with their use now, by symbol.
+pub async fn of_agent(
+    conn: &mut PgConnection,
+    organisation: OrganisationId,
+    agent: AgentId,
+) -> Result<Vec<BudgetUse>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT b.id, n.symbol, n.decimals, b.per_payment_limit::text AS "per_payment!",
+                  b.daily_limit::text AS "daily!", b.max_fee::text AS "max_fee!",
+                  b.duplicate_window_seconds
+           FROM budgets b
+           JOIN instruments n ON n.id = b.instrument_id
+           WHERE b.organisation_id = $1 AND b.agent_id = $2
+           ORDER BY n.symbol"#,
+        organisation.0,
+        agent.0,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut budgets = Vec::with_capacity(rows.len());
+    for row in rows {
+        budgets.push(BudgetUse {
+            symbol: row.symbol,
+            decimals: decimals(row.decimals)?,
+            per_payment: units::from_db(&row.per_payment)?,
+            daily: units::from_db(&row.daily)?,
+            max_fee: units::from_db(&row.max_fee)?,
+            duplicate_window_seconds: row.duplicate_window_seconds,
+            used: used_in_window(&mut *conn, BudgetId(row.id)).await?,
+        });
+    }
+    Ok(budgets)
+}
 
 /// A hold to place for one intent on one budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -162,6 +162,36 @@ pub fn from_http(status: u16, body: &str) -> LedgerError {
     error
 }
 
+/// A command's completion with a non-zero status as a [`LedgerError`]. The completion is
+/// the ledger's final word that this submission didn't commit, so it is a definite
+/// rejection; except a duplicate, which says that another submission of the same command
+/// may have.
+pub(crate) fn from_completion(code: i64, message: &str) -> LedgerError {
+    let grpc = usize::try_from(code)
+        .ok()
+        .and_then(|index| GRPC_NAMES.get(index).copied())
+        .unwrap_or("UNKNOWN");
+    let detail = format!("completion {grpc}: {message}");
+    if grpc == "ALREADY_EXISTS"
+        || DUPLICATE_CAUSES
+            .into_iter()
+            .any(|cause| message.contains(cause))
+    {
+        return LedgerError::unknown(UnknownKind::Duplicate, detail);
+    }
+    let kind = known_cause(|cause| message.contains(cause)).unwrap_or(match grpc {
+        "ABORTED" | "UNAVAILABLE" | "DEADLINE_EXCEEDED" | "RESOURCE_EXHAUSTED" => {
+            RejectionKind::Busy
+        }
+        "PERMISSION_DENIED" | "UNAUTHENTICATED" => RejectionKind::Unauthorized,
+        "NOT_FOUND" => RejectionKind::NotFound,
+        "FAILED_PRECONDITION" => RejectionKind::LedgerRule,
+        "INVALID_ARGUMENT" => RejectionKind::InvalidRequest,
+        _ => RejectionKind::Other,
+    });
+    LedgerError::rejected(kind, detail)
+}
+
 fn classify(status: u16, canton: Option<&CantonError>, body: &str, detail: &str) -> LedgerError {
     let rejected = |kind: RejectionKind| LedgerError::rejected(kind, detail);
     let unknown = |kind: UnknownKind| LedgerError::unknown(kind, detail);

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.id, r.organisation_id, r.rail_account_id, r.agent_id, r.purpose,\n                   r.party_id, r.summary, r.hash, r.content, r.hashing_scheme_version,\n                   to_char(r.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')\n                       AS \"expires_at!\",\n                   CASE s.status\n                       WHEN 'prepare_recorded' THEN\n                           CASE WHEN r.expires_at > now() THEN 'awaiting_signature'\n                                ELSE 'expired' END\n                       WHEN 'preflight' THEN 'submitted'\n                       WHEN 'submitted' THEN 'submitted'\n                       WHEN 'confirmed' THEN 'confirmed'\n                       ELSE CASE WHEN s.detail ->> 'failure' = 'expired' THEN 'expired'\n                                 ELSE 'failed' END\n                   END AS \"status!\",\n                   CASE WHEN s.status = 'failed' THEN s.detail ->> 'failure' END AS \"failure?\",\n                   r.signature, a.public_key,\n                   (s.lease_until IS NULL OR s.lease_until < now()) AS \"lease_free!\"\n            FROM signing_requests AS r\n            JOIN submissions AS s ON s.organisation_id = r.organisation_id AND s.id = r.id\n            JOIN rail_accounts AS a\n              ON a.organisation_id = r.organisation_id AND a.id = r.rail_account_id\n            WHERE r.organisation_id = $1 AND r.id = $2",
+  "query": "SELECT r.id, r.organisation_id, r.rail_account_id, r.agent_id, r.purpose,\n                   r.party_id, r.summary, r.hash, r.content, r.hashing_scheme_version,\n                   to_char(r.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')\n                       AS \"expires_at!\",\n                   CASE s.status\n                       WHEN 'prepare_recorded' THEN\n                           CASE WHEN r.expires_at > now() THEN 'awaiting_signature'\n                                ELSE 'expired' END\n                       WHEN 'preflight' THEN 'submitted'\n                       WHEN 'submitted' THEN 'submitted'\n                       WHEN 'confirmed' THEN 'confirmed'\n                       ELSE CASE WHEN s.detail ->> 'failure' = 'expired' THEN 'expired'\n                                 ELSE 'failed' END\n                   END AS \"status!\",\n                   CASE WHEN s.status = 'failed' THEN s.detail ->> 'failure' END AS \"failure?\",\n                   r.signature, a.public_key,\n                   (s.lease_until IS NULL OR s.lease_until < now()) AS \"lease_free!\",\n                   s.offset_lower_bound\n            FROM signing_requests AS r\n            JOIN submissions AS s ON s.organisation_id = r.organisation_id AND s.id = r.id\n            JOIN rail_accounts AS a\n              ON a.organisation_id = r.organisation_id AND a.id = r.rail_account_id\n            WHERE r.organisation_id = $1 AND r.id = $2",
   "describe": {
     "columns": [
       {
@@ -82,6 +82,11 @@
         "ordinal": 15,
         "name": "lease_free!",
         "type_info": "Bool"
+      },
+      {
+        "ordinal": 16,
+        "name": "offset_lower_bound",
+        "type_info": "Int8"
       }
     ],
     "parameters": {
@@ -106,8 +111,9 @@
       null,
       true,
       true,
-      null
+      null,
+      true
     ]
   },
-  "hash": "728b81921c6863aac59483b066e67d49c6465eb9e24297ad4802bb097cf2a038"
+  "hash": "4bdd287c4f652b6a4035c502524b9c2bb84caa0a85b64d7eea2204b430f34cee"
 }

@@ -15,6 +15,7 @@ use std::future::Future;
 use lg_core::canton_v3::{AgentPublicKey, AgentSignature};
 use lg_core::request_v1::{self, RequestFields};
 use lg_core::{PaymentId, Reason};
+use lg_rail::Rail;
 use lg_store::admission as reads;
 use lg_store::{decisions, request_nonces};
 
@@ -27,7 +28,7 @@ use crate::agent_api::{
 /// (D97): five minutes, as long as a payment stays valid by default.
 pub const REQUEST_WINDOW_SECONDS: i64 = 300;
 
-impl Admission {
+impl<R: Rail> Admission<R> {
     /// A payment's status, for the agent that made it (`GET /v1/payments/{id}`). A
     /// payment id this agent never sent answers `refused` with `not_received`, even when
     /// another agent used it.
@@ -84,7 +85,7 @@ impl Admission {
     }
 }
 
-impl AgentApi for Admission {
+impl<R: Rail + 'static> AgentApi for Admission<R> {
     fn fee_quote(
         &self,
         rail: &str,

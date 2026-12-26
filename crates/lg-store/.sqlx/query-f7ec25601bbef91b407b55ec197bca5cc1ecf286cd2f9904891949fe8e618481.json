@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.organisation_id, r.ledger_ref\n         FROM intents i\n         JOIN delegations d ON d.id = i.delegation_id\n         JOIN rail_accounts r ON r.id = d.rail_account_id\n         WHERE i.status = 'pending' AND i.rail = 'canton'\n           AND NOT EXISTS (SELECT 1 FROM intents f\n                           WHERE f.delegation_id = i.delegation_id AND f.status = 'draining')\n         GROUP BY i.organisation_id, r.ledger_ref\n         ORDER BY min(i.created_at)\n         LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "organisation_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "ledger_ref",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f7ec25601bbef91b407b55ec197bca5cc1ecf286cd2f9904891949fe8e618481"
+}

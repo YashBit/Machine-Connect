@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.organisation_id, r.id FROM signing_requests r\n         JOIN submissions s ON s.id = r.id\n         WHERE s.status IN ('preflight', 'submitted')\n           AND (s.lease_until IS NULL OR s.lease_until < now())\n         ORDER BY s.lease_until NULLS FIRST, r.id\n         LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "organisation_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5d4e0c3ac8f905d9bce7b5c9ce9814d34e097e741d1120058b862c0ce0acb3ca"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT agent_id FROM delegations\n         WHERE organisation_id = $1 AND rail = $2 AND agent_key = $3 AND status <> 'archived'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "agent_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "23e18e3176ed800e2e9d08da52b56df80d1e8dc9901bc06d597adccc15b0a467"
+}

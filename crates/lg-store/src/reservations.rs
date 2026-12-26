@@ -166,13 +166,14 @@ pub async fn blocked(conn: &mut PgConnection, cids: &[String]) -> Result<Vec<Str
     Ok(rows)
 }
 
-/// The holdings reserved for `intent` now, in the order they were reserved.
+/// The holdings reserved for `intent` now, each with its instrument, in the order they
+/// were reserved.
 pub async fn held_for(
     conn: &mut PgConnection,
     intent: IntentId,
-) -> Result<Vec<Holding>, StoreError> {
+) -> Result<Vec<(InstrumentId, Holding)>, StoreError> {
     let rows = sqlx::query!(
-        r#"SELECT holding_cid, amount::text AS "amount!" FROM reservations
+        r#"SELECT instrument_id, holding_cid, amount::text AS "amount!" FROM reservations
            WHERE intent_id = $1 AND status = 'reserved'
            ORDER BY id"#,
         intent.0,
@@ -181,10 +182,11 @@ pub async fn held_for(
     .await?;
     rows.into_iter()
         .map(|row| {
-            Ok(Holding {
+            let holding = Holding {
                 cid: row.holding_cid,
                 amount: units::from_db(&row.amount)?,
-            })
+            };
+            Ok((InstrumentId(row.instrument_id), holding))
         })
         .collect()
 }

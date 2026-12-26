@@ -1190,7 +1190,6 @@
     "/v1/agents": {
       "post": {
         "summary": "Registers an agent: its public key (made by `liquidgate agent init` on the agent's machine; the private key never leaves it), its budget and its receivers. Answers with the signing request for the delegation (C8's SignedTransferDelegation): the organisation's one signature per agent.",
-        "x-milestone": 7,
         "security": [
           {
             "organisation_api_key": []
@@ -1224,7 +1223,7 @@
             }
           },
           "409": {
-            "description": "conflict: this agent already has a live delegation on this rail.",
+            "description": "conflict: the organisation has no active account on this rail, this agent's key already has a live delegation on it, or a receiver's label or address is already approved as another. Nothing was registered.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1284,14 +1283,14 @@
             }
           }
         },
-        "x-examples": [
+        "x-cases": [
           {
             "name": "register research-llm",
             "request": {
               "body": {
                 "name": "research-llm",
                 "rail": "canton",
-                "agent_public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a034200",
+                "agent_public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a03420004a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102e7af12d6e07238e7d5f5f6e9d6a529833a30f7385075fd74029db8009a5ace9a",
                 "budgets": [
                   {
                     "instrument": "CC",
@@ -1344,6 +1343,27 @@
               "caller": {
                 "kind": "person",
                 "role": "member"
+              },
+              "body": {
+                "name": "research-llm",
+                "rail": "canton",
+                "agent_public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a03420004a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102e7af12d6e07238e7d5f5f6e9d6a529833a30f7385075fd74029db8009a5ace9a",
+                "budgets": [
+                  {
+                    "instrument": "CC",
+                    "per_payment": "50",
+                    "daily": "500",
+                    "max_fee": "1"
+                  }
+                ],
+                "receivers": [
+                  {
+                    "label": "vendor_a",
+                    "rail": "canton",
+                    "address": "vendor-a::1220bb"
+                  }
+                ],
+                "max_expiry_seconds": 300
               }
             },
             "response": {
@@ -1353,12 +1373,83 @@
                 "detail": "Only an owner may register an agent."
               }
             }
+          },
+          {
+            "name": "the same key again",
+            "request": {
+              "body": {
+                "name": "research-llm",
+                "rail": "canton",
+                "agent_public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a03420004a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102e7af12d6e07238e7d5f5f6e9d6a529833a30f7385075fd74029db8009a5ace9a",
+                "budgets": [
+                  {
+                    "instrument": "CC",
+                    "per_payment": "50",
+                    "daily": "500",
+                    "max_fee": "1"
+                  }
+                ],
+                "receivers": [
+                  {
+                    "label": "vendor_a",
+                    "rail": "canton",
+                    "address": "vendor-a::1220bb"
+                  }
+                ],
+                "max_expiry_seconds": 300
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 409,
+              "body": {
+                "error": "conflict",
+                "detail": "This agent already has a live delegation on canton."
+              }
+            }
+          },
+          {
+            "name": "a day smaller than one payment",
+            "request": {
+              "body": {
+                "name": "research-llm",
+                "rail": "canton",
+                "agent_public_key_der_hex": "3056301006072a8648ce3d020106052b8104000a03420004a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102e7af12d6e07238e7d5f5f6e9d6a529833a30f7385075fd74029db8009a5ace9a",
+                "budgets": [
+                  {
+                    "instrument": "CC",
+                    "per_payment": "50",
+                    "daily": "49",
+                    "max_fee": "1"
+                  }
+                ],
+                "receivers": [
+                  {
+                    "label": "vendor_a",
+                    "rail": "canton",
+                    "address": "vendor-a::1220bb"
+                  }
+                ],
+                "max_expiry_seconds": 300
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 400,
+              "body": {
+                "error": "invalid_request",
+                "detail": "CC daily must be at least per_payment"
+              }
+            }
           }
         ]
       },
       "get": {
         "summary": "The organisation's agents.",
-        "x-milestone": 7,
         "security": [
           {
             "organisation_api_key": []
@@ -1423,7 +1514,7 @@
             }
           }
         },
-        "x-examples": [
+        "x-cases": [
           {
             "name": "one active agent",
             "request": {
@@ -1453,7 +1544,6 @@
     "/v1/agents/{agent_id}": {
       "get": {
         "summary": "One agent: pending until its delegation is on the ledger, then active, or revoked.",
-        "x-milestone": 7,
         "security": [
           {
             "organisation_api_key": []
@@ -1540,7 +1630,7 @@
             }
           }
         },
-        "x-examples": [
+        "x-cases": [
           {
             "name": "pending its delegation",
             "request": {
@@ -1575,14 +1665,31 @@
                 }
               }
             }
+          },
+          {
+            "name": "another organisation's agent",
+            "request": {
+              "path_params": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000ef"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 404,
+              "body": {
+                "error": "not_found",
+                "detail": "no such thing in this organisation"
+              }
+            }
           }
         ]
       }
     },
     "/v1/agents/{agent_id}/revoke": {
       "post": {
-        "summary": "Revokes an agent. Liquid Gate refuses its payments from this moment. Open to members: stopping is easy, starting is not (D67). The answer carries the signing request for the ledger's revoke, which an owner signs to remove the authority on the ledger itself.",
-        "x-milestone": 7,
+        "summary": "Revokes an agent. Liquid Gate refuses its payments from this moment, and drops the ones it had waiting. Open to members: stopping is easy, starting is not (D67). The answer carries the signing request for the ledger's revoke, which an owner signs to remove the authority on the ledger itself; none when the ledger has nothing to remove.",
         "security": [
           {
             "organisation_api_key": []
@@ -1659,7 +1766,7 @@
             }
           },
           "503": {
-            "description": "unavailable: retry.",
+            "description": "unavailable: the agent is stopped here, but the ledger couldn't prepare its part. Retry to get the signing request.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1669,7 +1776,7 @@
             }
           }
         },
-        "x-examples": [
+        "x-cases": [
           {
             "name": "a member stops an agent",
             "request": {
@@ -1703,6 +1810,27 @@
                   "hashing_scheme_version": "HASHING_SCHEME_VERSION_V2",
                   "agent_id": "0190b1a2-0000-7000-8000-0000000000e1"
                 }
+              }
+            }
+          },
+          {
+            "name": "an agent nobody had signed for",
+            "request": {
+              "path_params": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e2"
+              },
+              "caller": {
+                "kind": "api_key"
+              }
+            },
+            "response": {
+              "status": 200,
+              "body": {
+                "agent_id": "0190b1a2-0000-7000-8000-0000000000e2",
+                "name": "research-llm",
+                "rail": "canton",
+                "status": "revoked",
+                "registration_id": "reg-2"
               }
             }
           }
@@ -2524,7 +2652,6 @@
     "/v1/rail-accounts/{rail_account_id}/accept-deposits": {
       "post": {
         "summary": "Asks for the signing request that lets deposits arrive without a signature each (the transfer preapproval, provider C8's validator), once the account is active; or again, when one expired or failed.",
-        "x-milestone": 7,
         "security": [
           {
             "organisation_api_key": []
@@ -2630,7 +2757,7 @@
             }
           }
         },
-        "x-examples": [
+        "x-cases": [
           {
             "name": "after the first one expired",
             "request": {
@@ -2803,7 +2930,6 @@
     "/v1/agents/{agent_id}/budgets": {
       "get": {
         "summary": "The agent's budgets, each with its rolling day: used in the last 24 hours and left now.",
-        "x-milestone": 7,
         "security": [
           {
             "organisation_api_key": []
@@ -2890,7 +3016,7 @@
             }
           }
         },
-        "x-examples": [
+        "x-cases": [
           {
             "name": "the key scenario after two payments",
             "request": {
@@ -2924,7 +3050,6 @@
     "/v1/receivers": {
       "get": {
         "summary": "The organisation's approved receivers: the allowlist the agents pay from.",
-        "x-milestone": 7,
         "security": [
           {
             "organisation_api_key": []
@@ -2989,7 +3114,7 @@
             }
           }
         },
-        "x-examples": [
+        "x-cases": [
           {
             "name": "three vendors",
             "request": {
@@ -3667,7 +3792,9 @@
           },
           "duplicate_window_seconds": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 86400,
+            "description": "How far back the same receiver, amount and memo count as a duplicate; 600 when not given, 0 turns the check off."
           }
         }
       },
@@ -3728,17 +3855,24 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Budget"
-            }
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "What the agent may spend, one budget per instrument."
           },
           "receivers": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Receiver"
-            }
+            },
+            "maxItems": 100,
+            "description": "Receivers to approve. The allowlist is the organisation's: every agent of it may pay them."
           },
           "max_expiry_seconds": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "The longest a payment the agent signs may stay valid; 300 when not given."
           }
         }
       },

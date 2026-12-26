@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE intents SET status = 'pending', submission_id = NULL,\n                            attempts = attempts + $2::int\n         WHERE submission_id = $1 AND status = 'draining'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "82e95c9bcd09bd88011ccbc62e67c17bfbba4ae71c450b21199e620f6f2772c7"
+}

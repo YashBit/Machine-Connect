@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id FROM delegations d\n         WHERE d.organisation_id = $1 AND d.rail = 'canton'\n           AND EXISTS (SELECT 1 FROM intents i\n                       WHERE i.delegation_id = d.id AND i.status = 'pending')\n         ORDER BY d.id\n         FOR UPDATE OF d SKIP LOCKED",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9d5617e040f44e4656d2d0d4d3d8b73b1b432cd20076e6ca0fa09c76652ac849"
+}

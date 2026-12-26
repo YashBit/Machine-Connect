@@ -4,7 +4,7 @@
 //!
 //! Their one home is `spec/api.openapi.json`; tests `api_11` send every worked case in it
 //! through these routes. [`app`] is everything the API serves (milestone 8): [`router`]
-//! (the agent's, milestone 5) merged with [`organisation_router`] (milestone 6).
+//! (the agent's, milestone 5) merged with [`organisation_router`] (milestones 6 and 7).
 //! [`health_router`] is `/healthz` alone.
 //!
 //! The agent's endpoints:
@@ -25,7 +25,7 @@
 //! - 401: `unauthenticated`: the agent's signature is missing or wrong.
 //! - 503: `unavailable`: retry under the same payment id. 500: `internal`: a bug.
 //!
-//! The organisation's endpoints (milestone 6), each with `Authorization: Bearer <API key>`:
+//! The organisation's endpoints (milestones 6 and 7), each with `Authorization: Bearer <API key>`:
 //!
 //! | Route | Does |
 //! |---|---|
@@ -33,6 +33,12 @@
 //! | `GET /v1/rail-accounts/{id}` | The account, and the request waiting for a signature |
 //! | `GET /v1/signing-requests/{id}` | A request, with everything it asks to sign |
 //! | `POST /v1/signing-requests/{id}` | The organisation's signature: 202 once sent |
+//! | `POST /v1/rail-accounts/{id}/accept-deposits` | Asks to let deposits arrive on their own: 201 with the signing request |
+//! | `POST /v1/agents` | Registers an agent: 201 with the signing request |
+//! | `GET /v1/agents`, `GET /v1/agents/{id}` | The agents, or one |
+//! | `POST /v1/agents/{id}/revoke` | Stops an agent at once, with the request that takes it off the ledger |
+//! | `GET /v1/agents/{id}/budgets` | An agent's budgets and what is left of the rolling day |
+//! | `GET /v1/receivers` | The approved receivers |
 //!
 //! 401 no or a wrong key; 403 a member asked for an owner's action; 404 not in this
 //! organisation; 409 the state forbids it; 400 malformed; 503 retry; 500 a bug.
@@ -59,7 +65,7 @@ pub fn router<E: AgentApi>(engine: E) -> Router {
         .with_state(Arc::new(engine))
 }
 
-/// The organisation's HTTP API (milestone 6), answering through `engine`.
+/// The organisation's HTTP API (milestones 6 and 7), answering through `engine`.
 pub fn organisation_router<E: OrganisationApi>(engine: E) -> Router {
     Router::new()
         .route("/v1/rail-accounts", post(organisation::open_account::<E>))
@@ -67,6 +73,24 @@ pub fn organisation_router<E: OrganisationApi>(engine: E) -> Router {
             "/v1/rail-accounts/{rail_account_id}",
             get(organisation::rail_account::<E>),
         )
+        .route(
+            "/v1/rail-accounts/{rail_account_id}/accept-deposits",
+            post(organisation::accept_deposits::<E>),
+        )
+        .route(
+            "/v1/agents",
+            post(organisation::register_agent::<E>).get(organisation::agents::<E>),
+        )
+        .route("/v1/agents/{agent_id}", get(organisation::agent::<E>))
+        .route(
+            "/v1/agents/{agent_id}/revoke",
+            post(organisation::revoke_agent::<E>),
+        )
+        .route(
+            "/v1/agents/{agent_id}/budgets",
+            get(organisation::budgets::<E>),
+        )
+        .route("/v1/receivers", get(organisation::receivers::<E>))
         .route(
             "/v1/signing-requests/{signing_request_id}",
             get(organisation::signing_request::<E>).post(organisation::sign::<E>),

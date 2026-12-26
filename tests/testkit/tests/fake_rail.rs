@@ -73,7 +73,7 @@ async fn fak_01_an_answer_lost_after_commit_still_moved_the_money() {
     assert!(!error.nothing_happened());
     // The money moved: the nonce is the truth reconciliation reads.
     assert_eq!(
-        r.delegation(&d.registration_id)
+        r.delegation(&d.user, &d.registration_id)
             .await
             .unwrap()
             .unwrap()
@@ -106,7 +106,7 @@ async fn fak_02_an_answer_lost_before_commit_moved_nothing() {
     ));
     assert!(!r.submit(&b).await.unwrap_err().nothing_happened());
     assert_eq!(
-        r.delegation(&d.registration_id)
+        r.delegation(&d.user, &d.registration_id)
             .await
             .unwrap()
             .unwrap()
@@ -136,8 +136,13 @@ async fn fak_04_a_failed_read_fails_once() {
     let r = rail();
     let (d, _key) = r.register_agent("org").await;
     r.fail_next_read(LedgerError::unknown(UnknownKind::Timeout, "slow"));
-    assert!(r.delegation(&d.registration_id).await.is_err());
-    assert!(r.delegation(&d.registration_id).await.unwrap().is_some());
+    assert!(r.delegation(&d.user, &d.registration_id).await.is_err());
+    assert!(
+        r.delegation(&d.user, &d.registration_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]

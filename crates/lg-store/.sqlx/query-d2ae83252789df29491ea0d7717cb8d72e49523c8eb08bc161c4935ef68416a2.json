@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM intents\n         WHERE delegation_id = $1 AND status = 'pending' AND nonce > $2\n         ORDER BY nonce",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d2ae83252789df29491ea0d7717cb8d72e49523c8eb08bc161c4935ef68416a2"
+}

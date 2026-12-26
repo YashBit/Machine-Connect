@@ -1,13 +1,15 @@
-//! What the organisation can ask Liquid Gate (milestone 6; ADR 0006, ADR 0007): the use
-//! cases behind the organisation's HTTP routes.
+//! What the organisation can ask Liquid Gate (milestones 6 and 7; ADR 0006, ADR 0007,
+//! ADR 0010): the use cases behind the organisation's HTTP routes.
 //!
 //! `lg-api` reads the bearer token, asks [`OrganisationApi::authenticate`] who is
 //! calling, and passes the [`Caller`] to each use case; it decides nothing itself (P4).
-//! Each use case checks the caller's role (D67): reading is open to members, opening an
-//! account and signing are an owner's. Ids travel as text, as on the wire.
+//! Each use case checks the caller's role (D67): reading and revoking an agent are open to
+//! members; opening an account, registering an agent and signing are an owner's. Ids and
+//! amounts travel as text, as on the wire.
 
 use std::future::Future;
 
+pub use lg_store::agents::AgentStatus;
 pub use lg_store::rail_accounts::AccountStatus;
 pub use lg_store::signing_requests::{Purpose, RequestStatus};
 use thiserror::Error;
@@ -100,6 +102,83 @@ pub struct SigningRequestView {
     pub failure: Option<String>,
 }
 
+/// One instrument's limits, as sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BudgetRequest {
+    /// The instrument's symbol: `CC`.
+    pub instrument: String,
+    /// The most one payment may be, a decimal.
+    pub per_payment: String,
+    /// The most in any 24 hours, fees included.
+    pub daily: String,
+    /// The most one payment may pay in fees.
+    pub max_fee: String,
+    /// How far back the duplicate check looks; ten minutes when not given.
+    pub duplicate_window_seconds: Option<u32>,
+}
+
+/// An approved receiver, as sent and as shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceiverView {
+    /// What the model calls it.
+    pub label: String,
+    /// `canton`.
+    pub rail: String,
+    /// Its address on the rail.
+    pub address: String,
+}
+
+/// `POST /v1/agents`, as sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisterAgent {
+    /// What the organisation calls the agent.
+    pub name: String,
+    /// `canton` in v0.1.
+    pub rail: String,
+    /// The agent's secp256k1 public key, DER, hex.
+    pub agent_public_key_der_hex: String,
+    /// What it may spend, one budget per instrument.
+    pub budgets: Vec<BudgetRequest>,
+    /// Receivers to put on the organisation's allowlist.
+    pub receivers: Vec<ReceiverView>,
+    /// The longest a payment it signs may stay valid; five minutes when not given.
+    pub max_expiry_seconds: Option<u32>,
+}
+
+/// An agent, as the organisation sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentView {
+    /// The agent.
+    pub agent_id: String,
+    /// What the organisation calls it.
+    pub name: String,
+    /// The rail it pays on.
+    pub rail: String,
+    /// Where it stands.
+    pub status: AgentStatus,
+    /// What its signatures are bound to.
+    pub registration_id: String,
+    /// The request waiting for the organisation's signature, if any.
+    pub signing_request: Option<SigningRequestView>,
+}
+
+/// An agent's budget and its rolling day, as the organisation sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BudgetView {
+    /// The instrument's symbol.
+    pub instrument: String,
+    /// The most one payment may be.
+    pub per_payment: String,
+    /// The most in any 24 hours.
+    pub daily: String,
+    /// The most one payment may pay in fees.
+    pub max_fee: String,
+    /// What the last 24 hours used.
+    pub used_last_24h: String,
+    /// What is left now.
+    pub left_now: String,
+}
+
 /// Why the engine couldn't do what was asked. Each maps to one HTTP status in `lg-api`.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum OrgError {
@@ -162,4 +241,55 @@ pub trait OrganisationApi: Send + Sync + 'static {
         signing_request_id: &str,
         signature_hex: &str,
     ) -> impl Future<Output = Result<SigningRequestView, OrgError>> + Send;
+
+    /// The signing request that lets deposits arrive without a signature each
+    /// (`POST /v1/rail-accounts/{id}/accept-deposits`). Owners only.
+    fn accept_deposits(
+        &self,
+        caller: &Caller,
+        rail_account_id: &str,
+    ) -> impl Future<Output = Result<SigningRequestView, OrgError>> + Send;
+
+    /// Registers an agent with its budgets and receivers, answering with the signing
+    /// request for its delegation (`POST /v1/agents`). Owners only.
+    fn register_agent(
+        &self,
+        caller: &Caller,
+        request: RegisterAgent,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send;
+
+    /// The organisation's agents (`GET /v1/agents`).
+    fn agents(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<AgentView>, OrgError>> + Send;
+
+    /// One agent (`GET /v1/agents/{id}`), finishing its registration or revocation if the
+    /// outcome was still unknown.
+    fn agent(
+        &self,
+        caller: &Caller,
+        agent_id: &str,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send;
+
+    /// Stops an agent at once, and answers with the signing request that takes its
+    /// authority off the ledger (`POST /v1/agents/{id}/revoke`). Open to members.
+    fn revoke_agent(
+        &self,
+        caller: &Caller,
+        agent_id: &str,
+    ) -> impl Future<Output = Result<AgentView, OrgError>> + Send;
+
+    /// An agent's budgets and what is left of them (`GET /v1/agents/{id}/budgets`).
+    fn budgets(
+        &self,
+        caller: &Caller,
+        agent_id: &str,
+    ) -> impl Future<Output = Result<Vec<BudgetView>, OrgError>> + Send;
+
+    /// The organisation's approved receivers (`GET /v1/receivers`).
+    fn receivers(
+        &self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<ReceiverView>, OrgError>> + Send;
 }

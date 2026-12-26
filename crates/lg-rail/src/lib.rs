@@ -2,7 +2,8 @@
 //!
 //! - [`error`]: [`LedgerError`], the two outcomes of a failed ledger call.
 //! - [`retry`]: [`RetryPolicy`] and [`with_retries`], when a failed call may repeat.
-//! - [`rail`]: the [`Rail`] trait, and the [`Batch`] and [`Delegation`] it works with.
+//! - [`rail`]: the [`Ledger`] and [`Rail`] traits, and the [`Batch`], [`Delegation`] and
+//!   [`Holding`] they work with.
 //! - [`authority`]: the [`Authority`] trait: the organisation's signed actions.
 //!
 //! Every rail must also pass the conformance suite in `lg-testkit`. This crate never
@@ -14,10 +15,10 @@ pub mod error;
 pub mod rail;
 pub mod retry;
 
-pub use authority::{AccountRequest, Authority, Proposal};
+pub use authority::{AccountRequest, Action, Authority, Proposal};
 pub use error::{LedgerError, RejectionKind, UnknownKind};
 pub use rail::{
-    Batch, BatchError, BatchId, Committed, ContractRef, Delegation, IntentRef, LedgerPosition, Leg,
-    MAX_LEGS, Rail, RailId, SignedPayment,
+    Batch, BatchError, BatchId, Committed, ContractRef, Delegation, Holding, IntentRef, Ledger,
+    LedgerPosition, Leg, MAX_LEGS, Outcome, Rail, RailId, SignedPayment,
 };
 pub use retry::{Call, CallKind, Decision, PolicyError, RetryPolicy, with_retries};

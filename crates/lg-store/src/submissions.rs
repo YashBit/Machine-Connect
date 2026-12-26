@@ -132,15 +132,18 @@ pub enum Step<'a> {
     Confirmed {
         /// The ledger's update id.
         update_id: &'a str,
-        /// The offset its completion was read at.
-        completion_offset: i64,
+        /// The offset its completion was read at, if the rail gave one.
+        completion_offset: Option<i64>,
     },
-    /// `preflight | submitted → confirmed` for a party allocation: the ledger's own
-    /// answer, or the party being visible, confirms it. There is no update id or
-    /// completion offset to record.
-    Allocated,
-    /// Any state not yet final `→ failed`: refused by the ledger, or given up before it
-    /// was sent.
+    /// `preflight | submitted → confirmed`, by the ledger's state instead of a completion:
+    /// a party that is visible, or a batch whose nonces the ledger has passed. There is no
+    /// update id or completion offset to record.
+    Observed,
+    /// `prepare_allowed | prepare_recorded → failed`: given up before it was sent. Unlike
+    /// [`Step::Failed`] it never touches a command that is on its way to the ledger, so
+    /// giving up can race a signature safely.
+    Abandoned,
+    /// Any state not yet final `→ failed`: refused by the ledger.
     Failed,
 }
 
@@ -174,6 +177,8 @@ pub struct InFlight {
     pub offset_lower_bound: i64,
     /// The ledger's update id, if the submit answer gave one.
     pub update_id: Option<String>,
+    /// How long ago it was made, in seconds, by the database's clock.
+    pub age_seconds: i64,
 }
 
 /// One move from a submission's log.
@@ -313,12 +318,26 @@ pub async fn advance(
         .await?
         .rows_affected(),
 
-        Step::Allocated => sqlx::query!(
+        Step::Observed => sqlx::query!(
             "UPDATE submissions
              SET status = 'confirmed', detail = $3::text::jsonb,
                  lease_owner = NULL, lease_until = NULL
              WHERE organisation_id = $1 AND id = $2 AND rail = 'canton'
                AND status IN ('preflight', 'submitted')",
+            organisation.0,
+            id.0,
+            detail_json,
+        )
+        .execute(&mut *conn)
+        .await?
+        .rows_affected(),
+
+        Step::Abandoned => sqlx::query!(
+            "UPDATE submissions
+             SET status = 'failed', detail = $3::text::jsonb,
+                 lease_owner = NULL, lease_until = NULL
+             WHERE organisation_id = $1 AND id = $2 AND rail = 'canton'
+               AND status IN ('prepare_allowed', 'prepare_recorded')",
             organisation.0,
             id.0,
             detail_json,
@@ -368,12 +387,13 @@ pub async fn advance(
     Ok(Advanced::Elsewhere(status))
 }
 
-/// Takes up to `limit` submissions that were sent but haven't settled (`preflight` or
+/// Takes up to `limit` submissions of `kind` that were sent but haven't settled (`preflight` or
 /// `submitted`) and whose lease ran out, or never had one, leasing each to
 /// `lease.owner` (A4). A submission another reconciler is taking at the same moment is
 /// skipped, never taken twice.
 pub async fn take_in_flight(
     conn: &mut PgConnection,
+    kind: &str,
     lease: Lease<'_>,
     limit: i64,
 ) -> Result<Vec<InFlight>, StoreError> {
@@ -381,6 +401,7 @@ pub async fn take_in_flight(
         r#"WITH stale AS (
                SELECT id FROM submissions
                WHERE rail = 'canton'
+                 AND kind = $4
                  AND status IN ('preflight', 'submitted')
                  AND (lease_until IS NULL OR lease_until < now())
                ORDER BY lease_until NULLS FIRST, id
@@ -393,10 +414,12 @@ pub async fn take_in_flight(
            WHERE s.id = stale.id
            RETURNING s.id AS "id!", s.organisation_id AS "organisation_id!", s.kind AS "kind!",
                      s.status AS "status!", s.offset_lower_bound AS "offset_lower_bound!",
-                     s.update_id AS "update_id?""#,
+                     s.update_id AS "update_id?",
+                     (extract(epoch FROM now() - s.created_at))::bigint AS "age_seconds!""#,
         lease.owner,
         millis(lease.ttl),
         limit,
+        kind,
     )
     .fetch_all(conn)
     .await?;
@@ -409,6 +432,7 @@ pub async fn take_in_flight(
                 status: Status::from_db(&row.status)?,
                 offset_lower_bound: row.offset_lower_bound,
                 update_id: row.update_id,
+                age_seconds: row.age_seconds,
             })
         })
         .collect()

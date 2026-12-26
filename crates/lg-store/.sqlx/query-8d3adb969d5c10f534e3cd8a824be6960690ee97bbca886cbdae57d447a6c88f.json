@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id, i.delegation_id, d.registration_id, r.ledger_ref, i.nonce, i.attempts\n         FROM intents i\n         JOIN delegations d ON d.id = i.delegation_id\n         JOIN rail_accounts r ON r.id = d.rail_account_id\n         WHERE i.submission_id = $1 AND i.status = 'draining'\n         ORDER BY i.delegation_id, i.nonce",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "delegation_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "registration_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "ledger_ref",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "nonce",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "attempts",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8d3adb969d5c10f534e3cd8a824be6960690ee97bbca886cbdae57d447a6c88f"
+}

@@ -231,6 +231,11 @@ impl<T: Transport, A: TokenSource, S: Sleeper> Client<T, A, S> {
         }
     }
 
+    /// How this client waits between attempts, for a caller with another server to ask.
+    pub(crate) fn sleeper(&self) -> &S {
+        &self.sleeper
+    }
+
     /// Sends `request` as `call` under `policy`. `Ok` is a 2xx answer; every failure is
     /// already a [`LedgerError`], and retries have already happened where safe.
     pub async fn send(

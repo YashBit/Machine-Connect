@@ -5,7 +5,7 @@
 //!   (P1): a second payment under one idempotency key, two live intents on one nonce,
 //!   a hold settled twice, a status move the state machine doesn't allow. Later
 //!   migrations add to it, never change it (D43): `0002` (decisions by payment id),
-//!   `0003` (signing requests and the organisation's key).
+//!   `0003` (signing requests and the organisation's key), `0004` (agents and deposits).
 //! - [`MIGRATOR`]: those migrations, embedded at compile time. `lg-runtime` runs it at
 //!   start-up; the L1 tests run it on each fresh database.
 //! - [`error`]: what a refusal means, as a [`StoreError`] the engine can act on.
@@ -17,9 +17,13 @@
 //!   time), [`submissions`] (every ledger write and its log: the prepare guard and the
 //!   write-ahead), [`organisations`] (with their first owner), [`api_keys`] (stored only
 //!   as an HMAC), [`rail_accounts`] (the organisation's account on a rail, and its key),
-//!   [`signing_requests`] (what only the organisation can sign, and its signature).
+//!   [`signing_requests`] (what only the organisation can sign, and its signature),
+//!   [`instruments`] (what we list), [`agents`] (each with its delegation), [`receivers`]
+//!   (the allowlist).
 //! - [`admission`]: what admission reads, and the lock on the agent's delegation that makes
 //!   its payments go one at a time (milestone 8, ADR 0008).
+//! - [`drains`]: what the drain reads, and its lock on the delegations it sends for
+//!   (milestone 9, ADR 0010).
 //! - [`request_nonces`]: an agent's request nonce, spent once while its timestamp is fresh.
 //! - [`lease`]: who holds a job or a submission, and until when, by the database's
 //!   clock.
@@ -35,16 +39,20 @@
 use sqlx::migrate::Migrator;
 
 pub mod admission;
+pub mod agents;
 pub mod api_keys;
 pub mod budgets;
 pub mod decisions;
+pub mod drains;
 pub mod error;
 pub mod ids;
+pub mod instruments;
 pub mod intents;
 pub mod jobs;
 pub mod lease;
 pub mod organisations;
 pub mod rail_accounts;
+pub mod receivers;
 pub mod request_nonces;
 pub mod reservations;
 pub mod signing_requests;
@@ -53,6 +61,7 @@ mod units;
 
 pub use error::{Rule, StoreError, constraint};
 // The engine opens transactions on the pool without naming sqlx itself.
+pub use sqlx::Error as SqlxError;
 pub use sqlx::types::Uuid;
 pub use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
