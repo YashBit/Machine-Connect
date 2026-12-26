@@ -60,7 +60,7 @@ database and a local pepper; for Canton, add the participant's settings.
 | `LG_LISTEN` | Where the API listens | `127.0.0.1:8080` |
 | `LG_INSTANCE` | This process's name, as a lease owner: its own for each worker | `lg-api` |
 | `LG_SIGNING_REQUEST_TTL_SECONDS` | How long a signing request waits for its signature | `600` |
-| `LG_CANTON_FEES` | The fee legs every Canton payment must sign now, as `admin:id:amount` joined by `,` (`DSO::1220abcd:Amulet:0.1`); `GET /v1/fees` answers them and admission checks them (ADR 0008, D93) | none |
+| `LG_CANTON_FEES` | The fee legs every Canton payment must sign now, as `admin:id:amount` joined by `,` (`DSO::1220abcd:Amulet:0.1`); `GET /v1/fees` answers them and admission checks them (ADR 0008, D93). They go to the provider, which needs a transfer preapproval of its own first | none |
 | `CANTON_PARTICIPANT_URL` | The participant's JSON Ledger API (serving needs it; admin commands don't) | — |
 | `CANTON_SYNCHRONIZER_ID` | The synchronizer accounts are opened on | — |
 | `CANTON_PROVIDER_PARTY` | The party that submits agents' payments and accepts deposits' preapprovals: C8's validator party | — |

@@ -65,10 +65,11 @@ top of each module that ports it: `lg-canton`'s `ledger`, `rail`, `registry` and
 
 - A complete run works: open an account, register an agent, pay (RUN-03, on a scripted
   ledger; LNT-02 on LocalNet).
-- On a plain Canton 3.4.8 participant (26 Dec), with the real programs: `setup-canton`,
-  opening an account, registering an agent and revoking it all work, so the hashes our
-  tool computes and the signatures it makes are the ones Canton checks. Deposits and
-  payments need Canton Coin, so LocalNet.
+- On LocalNet (Splice 0.5.18, Canton 3.4.11; 26 Dec), with the real programs, all of it
+  works: accounts, deposits, agents, payments with and without a fee, revoking. A worker
+  killed while two payments were on their way paid each once.
+- **A fee is a deposit too:** the provider needs a preapproval of its own before
+  `LG_CANTON_FEES` is set, or every payment is refused (D126).
 - **An organisation with one large holding can have one payment in flight at a time**: the
   holding is reserved whole until its payment settles. Splitting holdings (BUILD_README's
   "holding maintenance") lifts it.
@@ -83,8 +84,9 @@ top of each module that ports it: `lg-canton`'s `ledger`, `rail`, `registry` and
 ## Open
 
 - **Who submits payments** (PROGRESS §6, question 1).
-- **Whether a preapproval expires** (question 2). If it does, `accepts_deposits` must be
-  read again, not remembered.
+- **A preapproval expires** after 90 days on LocalNet, unless the provider renews it.
+  Whether C8's validator does is question 2. Until then `accepts_deposits`, which
+  is remembered once true, can be out of date after 90 days; reading it again is the fix.
 - The fee legs' other side: who the fee is for once the fees model is decided.
 
 ## Alternatives considered

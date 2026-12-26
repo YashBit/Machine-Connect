@@ -42,8 +42,9 @@ def say(line: str) -> None:
     print(line, flush=True)
 
 
-def http(method: str, url: str, token: str, body=None, timeout: float = 150) -> dict:
-    """One JSON request. Fails the test with the answer when it isn't a success."""
+def http(method: str, url: str, token: str, body=None, timeout: float = 150, busy: int | None = None):
+    """One JSON request. Fails the test with the answer when it isn't a success; answers
+    `None` when the status is `busy`."""
     request = urllib.request.Request(
         url,
         method=method,
@@ -54,16 +55,18 @@ def http(method: str, url: str, token: str, body=None, timeout: float = 150) -> 
         with urllib.request.urlopen(request, timeout=timeout) as response:
             text = response.read()
     except urllib.error.HTTPError as error:
+        if error.code == busy:
+            return None
         pytest.fail(f"{method} {url}: {error.code} {error.read().decode(errors='replace')[:2000]}")
     return json.loads(text) if text else {}
 
 
 def until(what: str, check, seconds: float = 90):
-    """The first truthy answer of `check`."""
+    """The first answer of `check` that isn't `None` or `False`."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         answer = check()
-        if answer:
+        if answer is not None and answer is not False:
             return answer
         time.sleep(1)
     pytest.fail(f"not within {seconds:.0f} s: {what}")
@@ -200,9 +203,11 @@ class Organisation:
         return path, Agent.from_config_file(config)
 
 
-def wallet(method: str, path: str, body=None) -> dict:
-    """The provider's own wallet, in its validator app: where test money comes from."""
-    return http(method, os.environ["LG_L4_WALLET_URL"] + path, os.environ["LG_L4_WALLET_TOKEN"], body)
+def wallet(path: str, body: dict) -> dict:
+    """The provider's own wallet, in its validator app: where test money comes from. On a
+    network just started it refuses (429) for a minute, until its first traffic arrives."""
+    url, token = os.environ["LG_L4_WALLET_URL"] + path, os.environ["LG_L4_WALLET_TOKEN"]
+    return until(f"the wallet takes {path}", lambda: http("POST", url, token, body, busy=429), 180)
 
 
 def holdings(party: str) -> list[Decimal]:
@@ -228,7 +233,7 @@ def holdings(party: str) -> list[Decimal]:
 def fund(party: str, amounts: list[str]) -> None:
     """Sends `party` test money from the provider's wallet, one holding per amount."""
     for amount in amounts:
-        wallet("POST", "/v0/wallet/transfer-preapproval/send", {
+        wallet("/v0/wallet/transfer-preapproval/send", {
             "receiver_party_id": party, "amount": amount, "deduplication_id": str(uuid.uuid4()),
         })
     until("the money arrives", lambda: sum(holdings(party)) == sum(map(Decimal, amounts)))
@@ -245,15 +250,19 @@ def settled(agent: Agent, payment_id: str) -> dict:
     return answer
 
 
-def test_lnt_02_an_organisation_registers_its_agent_and_the_agent_pays_a_vendor_on_localnet(gate, tmp_path):
+def start(gate: LiquidGate) -> None:
+    """Liquid Gate up on this network, and the provider's wallet with the money that each
+    preapproval costs it."""
     say("")
     say(str(gate.admin("setup-canton")))
     gate.start("liquid-gate-api")
     gate.start("liquid-gate-worker")
     until("the API answers", lambda: _up(gate.url))
+    wallet("/v0/wallet/tap", {"amount": "10000.0"})
 
-    # The provider pays for each preapproval, so its wallet needs money first.
-    wallet("POST", "/v0/wallet/tap", {"amount": "10000.0"})
+
+def test_lnt_02_an_organisation_registers_its_agent_and_the_agent_pays_a_vendor_on_localnet(gate, tmp_path):
+    start(gate)
     vendor = Organisation(gate, tmp_path / "vendor", "Vendor A")
     payer = Organisation(gate, tmp_path / "payer", "Research Ltd")
     fund(payer.party, ["60.0", "60.0", "60.0"])
@@ -290,6 +299,27 @@ def test_lnt_02_an_organisation_registers_its_agent_and_the_agent_pays_a_vendor_
     assert sum(holdings(vendor.party)) == Decimal("35.5")
     assert sum(holdings(payer.party)) == Decimal("144.5")
     say(f"Vendor A holds {sum(holdings(vendor.party))} CC, Research Ltd {sum(holdings(payer.party))} CC")
+
+
+def test_lnt_03_a_payments_fee_reaches_the_provider(gate, tmp_path):
+    provider = os.environ["CANTON_PROVIDER_PARTY"]
+    gate.env["LG_CANTON_FEES"] = f"{os.environ['CANTON_DSO_PARTY']}:Amulet:0.1"
+    start(gate)
+    # A fee is a deposit too: the provider needs its own preapproval (409: it has one).
+    url, token = os.environ["LG_L4_WALLET_URL"], os.environ["LG_L4_WALLET_TOKEN"]
+    http("POST", f"{url}/v0/wallet/transfer-preapproval", token, {}, busy=409)
+    vendor = Organisation(gate, tmp_path / "vendor", "Vendor A")
+    payer = Organisation(gate, tmp_path / "payer", "Research Ltd")
+    fund(payer.party, ["30.0"])
+    _, agent = payer.register_agent("research-llm", vendor.party)
+
+    paid = agent.pay("vendor_a", "10", "invoice 1")
+    assert paid["status"] == "pending", paid
+    assert settled(agent, paid["payment_id"])["status"] == "settled"
+    # First, before the provider's wallet merges its holdings.
+    assert Decimal("0.1") in holdings(provider)
+    assert sum(holdings(vendor.party)) == 10
+    assert sum(holdings(payer.party)) == Decimal("19.9")
 
 
 def _up(url: str) -> bool:

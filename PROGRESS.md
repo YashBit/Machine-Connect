@@ -13,9 +13,8 @@
 > Yash wants to work.
 
 **Last updated:** 26 Dec 2026 · **Phase:** v0.1, Canton · **Done:** milestones 1–6, 8 and
-10 · **Now:** milestones 7 (agents and deposits) and 9 (sending and settling payments),
-in one pull request from `claude/project-thread-jpnyhj` (ADR 0010) · **Next:** the
-complete run on LocalNet (LNT-02), then the UI/UX
+10; 7 (agents and deposits) and 9 (sending and settling payments) in PR #21 (ADR 0010),
+with the complete run passing on LocalNet · **Next:** the UI/UX
 
 ---
 
@@ -99,30 +98,30 @@ LocalNet runs, in parallel. Then the questions go to C8, and 7, 9 and 11 follow.
 
 | Needs | Milestones |
 |---|---|
-| Nothing: done | 1, 2, 4, 5, 8 (tagged); 0, except LocalNet |
+| Nothing: done | 0; 1, 2, 4, 5, 8 (tagged) |
 | Nothing: done | 10 (once tagged); the `k256` card (merged) |
-| Only LocalNet (ours, not C8) | Tags of 3 and 6 (code merged); the live run of 7 and 9 (code written) |
+| Only a merge (PR #21, LocalNet's PR #22) | Tags of 3, 6, 7 and 9 |
 | C8's answer on who submits payments | Nothing until 11: 9 is built on "we do" (option A, §6). Option B would change it |
 | C8's participant and Keycloak | 11 |
 
 | # | Milestone | Status |
 |---|---|---|
-| 0 | Ground: skeleton, CI, ledger access | Done, except LocalNet: not running yet |
+| 0 | Ground: skeleton, CI, ledger access | Done; LocalNet runs with one command (PR #22) |
 | 1 | `lg-core`: amounts, Canton v3 message, signatures | **Done**, `v0.1.0-m1` |
 | 2 | `lg-rail` + testkit: `Rail`, `LedgerError`, retries, `FakeRail` | **Done**, `v0.1.0-m2` |
-| 3 | `lg-canton`: participant client, errors, token cache | **Merged**; tag after LNT-01 on LocalNet |
+| 3 | `lg-canton`: participant client, errors, token cache | **Merged**; LNT-01 passes on LocalNet (26 Dec), ready to tag |
 | 4 | `lg-store`: schema, invariants, repositories | **Done**, `v0.1.0-m4` |
 | 5 | Agent API: what the model sees, the HTTP API, request signatures | **Done**, `v0.1.0-m5` |
-| 6 | Onboarding: API keys, a Canton party only the organisation's key controls, the signing route | **Merged** (PR #11, `0d79d97`); tag after LNT-02 on LocalNet |
+| 6 | Onboarding: API keys, a Canton party only the organisation's key controls, the signing route | **Merged** (PR #11, `0d79d97`); LNT-02 passes on LocalNet (26 Dec), ready to tag |
 | 8 | Admission (A2): implements `AgentApi`; `serve` answers the agent's routes | **Done**, `v0.1.0-m8` (PR #13, `5e05a4d`) |
 | 10 | Python SDK: `pay()`, `payment_status()`, the model's tools, `agent init` | **Delivered** (§2.1): PR, merge, tag `v0.1.0-m10`. The organisation's `org` tool moved to 7 (D111) |
-| 7 | Agents and deposits: prepare, sign, execute (D75); the organisation's signing tool (SGN-05, D111); the SDK's config file | **Written** (ADR 0010), tested to L3; LNT-02 on LocalNet to close it |
-| 9 | Drain, reconcile, confirmations; the holdings (ADM-17..18); the worker | **Written** (ADR 0010), tested to L3, on the assumption that we submit payments; LNT-02 to close it |
+| 7 | Agents and deposits: prepare, sign, execute (D75); the organisation's signing tool (SGN-05, D111); the SDK's config file | **Done** in PR #21 (ADR 0010); LNT-02 passes on LocalNet |
+| 9 | Drain, reconcile, confirmations; the holdings (ADM-17..18); the worker | **Done** in PR #21 (ADR 0010), on the assumption that we submit payments; LNT-02 and LNT-03 pass on LocalNet |
 | 11 | Testbed on DevNet + decisions export; the agent's payments list (D85) | Needs C8's Keycloak and ledger rights. **v0.1 done** |
 | 12–16 | Second rail: Arc | Parked until v0.1 is done (v0.2) |
 
-**Left for v0.1:** milestone 11 (C8's Keycloak and ledger rights), and four tags that need
-only LocalNet (3, 6, 7, 9). Then five for v0.2 (12–16).
+**Left for v0.1:** milestone 11 (C8's Keycloak and ledger rights), and the tags of
+3, 6, 7 and 9 once PR #21 is merged. Then five for v0.2 (12–16).
 
 ---
 
@@ -145,8 +144,8 @@ already answers for a refused payment. **To close it:** PR, CI green, merge, tag
 An organisation opens its account, registers its agent and accepts deposits, signing with
 `liquidgate org`; the agent pays; `liquid-gate-worker` sends the payment and settles it.
 RUN-03 runs all of it through the HTTP API with the worker beside it, on a scripted
-ledger. **To close it:** the same run on LocalNet (LNT-02), then tags `v0.1.0-m7` and
-`v0.1.0-m9`.
+ledger; LNT-02 runs all of it on LocalNet, with the real programs. **To close it:** merge
+PR #21, then tags `v0.1.0-m7` and `v0.1.0-m9`.
 
 New to run it: `CANTON_PROVIDER_PARTY`, `CANTON_DSO_PARTY`, `CANTON_REGISTRY_URL`
 (`dev/README.md`), `liquid-gate-api admin setup-canton` once per network, and
@@ -155,12 +154,11 @@ New to run it: `CANTON_PROVIDER_PARTY`, `CANTON_DSO_PARTY`, `CANTON_REGISTRY_URL
 ### 2.3 The ledger track
 
 - **C8:** the questions in §6, sent together (D82).
-- **LocalNet** (Docker + Splice, Canton 3.4.x): LNT-01 → tag `v0.1.0-m3`; LNT-02 → tags
-  `v0.1.0-m6`, `-m7`, `-m9`. Run it with `tests/localnet/README.md`. Accounts, agents and
-  the signature format are already checked on a plain Canton 3.4.8 node. Also check
-  whether Splice's `TransferPreapproval` has an expiry and a renew choice (§5).
+- **LocalNet:** `python3 dev/localnet/localnet.py up`, then `tests/localnet/README.md`.
+  LNT-01, LNT-02 and LNT-03 pass (26 Dec, Canton 3.4.11).
 - **Known limits, before real use** (ADR 0010, "Consequences"): one payment in flight per
-  organisation that has one big holding; accounts with more than 200 holdings can't be read.
+  organisation that has one big holding; accounts with more than 200 holdings can't be read;
+  `accepts_deposits` is remembered, though a preapproval expires after 90 days.
 
 ---
 
@@ -182,8 +180,8 @@ New to run it: `CANTON_PROVIDER_PARTY`, `CANTON_DSO_PARTY`, `CANTON_REGISTRY_URL
 | 9–11 Nov | Milestone 8, card B: `lg_engine::admission::checks`: `decide` and `next_nonce` over a `Snapshot`, the order of D88 steps 3–12; ADM-04..12 active (10 tests) |
 | 9–11 Nov | Milestone 8, card A: ADR 0008 (D81–D98, proposed); 22 scenarios (ADM-01..18, FEE-02, STS-01..02, RUN-02), all pending; reasons `expiry_too_long` and `too_many_pending` (spec and `lg_core::Reason`); a 401 and its worked case on `POST /v1/payments`; the agent's payments list moved to milestone 11 |
 
-Counts on 26 Dec: 233 Rust tests and 59 Python, 1 ignored (LNT-01); 214 scenarios, 1
-pending (LNT-02, on LocalNet); 20 reasons; 38 HTTP cases, 8 planned routes; 93 saved
+Counts on 26 Dec: 233 Rust tests and 59 Python, 1 ignored (LNT-01), and 2 on LocalNet
+(LNT-02, LNT-03); 215 scenarios, none pending; 20 reasons; 38 HTTP cases, 8 planned routes; 93 saved
 queries in `crates/lg-store/.sqlx`; migrations 0001–0004; ADRs 0000–0010.
 
 ---
@@ -230,7 +228,8 @@ From Kate at C8 (9–11 Nov, Slack):
 - **Transfer preapproval:** she thinks it doesn't expire, and that if it did, a new one
   would be needed (their validator doesn't renew it). She sounded unsure. From memory,
   unchecked: Splice's `TransferPreapproval` may carry an expiry and a renew choice for the
-  provider. Check on LocalNet; it only affects milestone 7.
+  provider. **Checked on LocalNet (26 Dec): it does expire, after 90 days,** and only
+  the provider can renew it.
 - **Ledger rights:** she asked who the "user" is, and said we may not need it, depending
   on the architecture. The real question is who submits payments (§6).
 - **What changed in v119-0.0.2:** not answered.
@@ -247,8 +246,8 @@ to Kate covering 1–3 was written this week.
    external parties; or (B) C8 batches and submits our signed payments for us. We lean to
    A: each payment's budget and outcome stay in one place. **Milestone 9 is built on A**
    (26 Dec); B would replace its sending half and drop the holdings (ADM-17..18).
-2. **Preapproval:** does the contract have an expiry (`expiresAt`)? How long? Would C8's
-   validator accept a new proposal from the party the same way?
+2. **Preapproval:** it expires after 90 days on LocalNet. Does C8's validator renew it
+   (Kate thinks not), or accept a new proposal from the party the same way?
 3. **DAR:** build against v119-0.0.2? A changelog or the Daml source?
 4. ~~**Fee legs:** what does execute check about them (D93)?~~ Answered by the DAR's own
    source (26 Dec): per instrument, the fees charged must sum to exactly what was signed.
@@ -257,7 +256,7 @@ to Kate covering 1–3 was written this week.
 |---|---|---|
 | Who submits payments (question 1) | 11; 9 is built on option A | Yash → C8 |
 | C8's Wallet SDK docs (introduction, API) | Deciding where it fits | Yash |
-| LocalNet running (Docker + Splice, Canton 3.4.x) | Tags `v0.1.0-m3`, `-m6`, `-m7`, `-m9` | Claude (26 Dec) |
+| Merging PR #21 and PR #22 | Tags `v0.1.0-m3`, `-m6`, `-m7`, `-m9` | Yash |
 | Preapproval expiry (question 2); cETH deposits in v0.1? | 7 | Yash → C8 |
 | DAR v119-0.0.2 (question 3) | 7, 9 | Yash → C8 |
 | Keycloak access to C8's participant | 11 | C8 |
@@ -288,5 +287,5 @@ tests/golden/              canton_v3/, lg_request_v1/, canton_signing/
 spec/                      agent-tools.json, reasons.json (20), api.openapi.json (built and planned routes), README.md
 tools/                     archcheck/, scenarios_check.py, spec_check.py, crate_age_check.py (retired), interop/
 dev/                       compose.yml (Postgres 18 on 127.0.0.1:55432), local.env, README.md (the settings)
-docs/                      BUILD_README.md, architecture.md, scenarios.md (214), adr/0000–0010
+docs/                      BUILD_README.md, architecture.md, scenarios.md (215), adr/0000–0010
 ```
