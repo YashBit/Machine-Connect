@@ -40,6 +40,7 @@ spec/              api.openapi.json, agent-tools.json, reasons.json
 tests/golden/      vectors shared by Rust and Python
 tests/testkit/     FakeRail, the Rail conformance suite, database builders
 tests/scenarios/   cross-crate scenario tests
+tests/localnet/    the complete run on LocalNet, on demand
 third_party/       upstream artifacts, pinned with a VERSION file (Canton's openapi, C8's DAR)
 config/canton/     network configs
 dev/               the local environment

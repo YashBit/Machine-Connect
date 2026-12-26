@@ -39,9 +39,8 @@ signature is written once (triggers).
 
 ## Open
 
-- **The multi-hash signature's format.** `SIGNATURE_FORMAT_RAW`, as wallet-backend and
-  BUILD_README §3.2 use. Canton 3.4 may expect `SIGNATURE_FORMAT_CONCAT` for Ed25519;
-  LNT-02 on LocalNet decides (one constant in `lg-canton/src/authority.rs`).
+- ~~**The multi-hash signature's format.**~~ Settled (26 Dec 2026): a Canton 3.4.8
+  participant accepts `SIGNATURE_FORMAT_RAW`, for topology and for prepared transactions.
 - **The signing request's lifetime:** 10 minutes for now (`LG_SIGNING_REQUEST_TTL_SECONDS`),
   to set against how long Canton keeps a topology valid.
 

@@ -156,9 +156,9 @@ New to run it: `CANTON_PROVIDER_PARTY`, `CANTON_DSO_PARTY`, `CANTON_REGISTRY_URL
 
 - **C8:** the questions in §6, sent together (D82).
 - **LocalNet** (Docker + Splice, Canton 3.4.x): LNT-01 → tag `v0.1.0-m3`; LNT-02 → tags
-  `v0.1.0-m6`, `-m7`, `-m9` (it also settles `SIGNATURE_FORMAT_RAW` vs `CONCAT` in
-  `lg-canton/src/authority.rs`). Also check whether Splice's `TransferPreapproval` has an
-  expiry and a renew choice (§5).
+  `v0.1.0-m6`, `-m7`, `-m9`. Run it with `tests/localnet/README.md`. Accounts, agents and
+  the signature format are already checked on a plain Canton 3.4.8 node. Also check
+  whether Splice's `TransferPreapproval` has an expiry and a renew choice (§5).
 - **Known limits, before real use** (ADR 0010, "Consequences"): one payment in flight per
   organisation that has one big holding; accounts with more than 200 holdings can't be read.
 
@@ -206,10 +206,9 @@ D112–D131: ADR 0010.**
 | D112–D131 | Agents and payments: one question decides every unknown outcome (what became of this command?); the command id before the signature; one signature registers; receivers are the organisation's; revoking stops at once; holdings reserved at admission; look, lock, send; smaller batches find the bad payment; the ledger's record first, the nonce second; only direct transfers; the worker is loops only; the signing tool trusts only what it decodes |
 
 Open: Rust 1.91.1 vs newer (sqlx 0.9 needs 1.94); per-agent allowlists; Arc account-nonce
-reuse after a definite rejection; a body on `AgentRequest`; logging; the multi-hash
-signature format (`RAW` or `CONCAT`); a signing request's lifetime (10 minutes for now);
-who submits payments (§6); the model's self-reported name (milestone 10); holding
-maintenance (splitting one big holding).
+reuse after a definite rejection; a body on `AgentRequest`; logging; a signing
+request's lifetime (10 minutes for now); who submits payments (§6); the model's
+self-reported name (milestone 10); holding maintenance (splitting one big holding).
 
 ---
 
@@ -281,6 +280,7 @@ crates/lg-worker/          the loops: Worker, Pace
 apps/api/                  liquid-gate-api: serve (agent and organisation routes, /healthz), admin commands
 apps/worker/               liquid-gate-worker: sends and settles payments, finishes signed actions
 tests/scenarios/           lg-scenarios: tests/{l1_serve,l2_complete_run}.rs
+tests/localnet/            the complete run on LocalNet (LNT-02), on demand
 sdk/python/                liquidgate: amounts, canton_v3, request_v1, keys, config, http, spec, agent, tools, org, canton_signing, protobuf, cli; tests/ (59, stub_api.py)
 crates/lg-canton-api/      placeholder
 tests/testkit/             agent_key, org_key, fake_rail, fake_authority, conformance, db

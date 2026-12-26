@@ -3,7 +3,7 @@
 //! worker running beside it as `liquid-gate-worker` runs it. The ledger is scripted
 //! ([`FakeAuthority`] over a [`FakeRail`]); the database is a fresh Postgres.
 //!
-//! The same run against a real Canton network is `l4_complete_run.rs` (LNT-02).
+//! The same run against a real Canton network is `tests/localnet` (LNT-02).
 //!
 //! Start the database first: `docker compose -f dev/compose.yml up -d --wait`.
 

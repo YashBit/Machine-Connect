@@ -65,6 +65,10 @@ top of each module that ports it: `lg-canton`'s `ledger`, `rail`, `registry` and
 
 - A complete run works: open an account, register an agent, pay (RUN-03, on a scripted
   ledger; LNT-02 on LocalNet).
+- On a plain Canton 3.4.8 participant (26 Dec), with the real programs: `setup-canton`,
+  opening an account, registering an agent and revoking it all work, so the hashes our
+  tool computes and the signatures it makes are the ones Canton checks. Deposits and
+  payments need Canton Coin, so LocalNet.
 - **An organisation with one large holding can have one payment in flight at a time**: the
   holding is reserved whole until its payment settles. Splitting holdings (BUILD_README's
   "holding maintenance") lifts it.
