@@ -1,0 +1,8 @@
+# Splice's LocalNet compose files, pinned (P5) and kept exactly as published.
+# Update the files, this file and the image versions in dev/localnet/localnet.py together.
+release:     0.5.18 (2 Apr 2026), the last Splice release on Canton 3.4
+source:      https://github.com/digital-asset/decentralized-canton-sync
+commit:      b162650cd18df5b96dddeffd9bd48be5b2ff37d7 (tag v0.5.18)
+path:        cluster/compose/localnet
+licence:     Apache-2.0 (LICENSE)
+canton:      3.4.12-snapshot.20260402.17647.0.v8f5238eb in the published images

@@ -77,4 +77,14 @@ Canton settings; it applies migrations when it starts (D80).
 
 ## Splice LocalNet (L4)
 
-Start-up notes and scripts arrive here, including uploading C8's DAR.
+A local Canton network with C8's DAR, in one command: `python3 dev/localnet/localnet.py up`.
+It writes the `CANTON_*` settings above to `dev/localnet/localnet.env`. More in
+[`localnet/README.md`](localnet/README.md).
+
+LNT-01, against it:
+
+```bash
+cd "$(git rev-parse --show-toplevel)" \
+&& set -a && . dev/localnet/localnet.env && set +a \
+&& cargo test -p lg-canton --test l4_localnet -- --ignored --nocapture
+```

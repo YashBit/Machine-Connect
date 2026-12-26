@@ -10,3 +10,5 @@ __pycache__/
 .DS_Store
 # Apply scripts from a chat: run once, never committed (CONTRIBUTING.md §7)
 /apply_*.py
+# Written by dev/localnet/localnet.py for the running LocalNet
+/dev/localnet/localnet.env

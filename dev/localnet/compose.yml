@@ -1,0 +1,39 @@
+# What Liquid Gate changes in Splice's LocalNet (third_party/splice/localnet).
+# Start it with dev/localnet/localnet.py, which also sets the variables upstream needs.
+#
+# - Three containers: the ledger (canton), the validator, Super Validator and Scan apps
+#   (splice), and their Postgres. No web pages, and no "app-user" validator.
+# - Every port listens on this machine only: LocalNet's tokens are signed with a public
+#   secret, so anyone who can reach a port controls the ledger.
+# - Container names of our own, so it doesn't clash with another LocalNet.
+services:
+  postgres:
+    container_name: lg-localnet-postgres
+    ports: !reset []
+
+  canton:
+    container_name: lg-localnet-canton
+    ports: !override
+      - "127.0.0.1:3901:3901" # provider's participant: Ledger API (gRPC)
+      - "127.0.0.1:3902:3902" # provider's participant: Admin API (gRPC)
+      - "127.0.0.1:3975:3975" # provider's participant: JSON Ledger API
+      - "127.0.0.1:4975:4975" # Super Validator's participant: JSON Ledger API
+    healthcheck:
+      # Upstream asks over gRPC with grpcurl; this asks the same nodes over HTTP, so it
+      # also works in the image we build ourselves.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          for port in 3900 4900; do
+          exec 3<>/dev/tcp/127.0.0.1/$$port
+          && printf 'GET /health HTTP/1.0\r\n\r\n' >&3
+          && head -1 <&3 | grep -q ' 200 '
+          || exit 1; done
+
+  splice:
+    container_name: lg-localnet-splice
+    ports: !override
+      - "127.0.0.1:3903:3903" # provider's validator app
+      - "127.0.0.1:5012:5012" # Scan, with Canton Coin's transfer registry
