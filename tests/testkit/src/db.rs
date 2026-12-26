@@ -178,6 +178,19 @@ pub async fn batch(pool: &PgPool, world: &World) -> SubmissionId {
     SubmissionId(id)
 }
 
+/// Ends every lease now, as if its holder had been gone for longer than it lasts. A test
+/// that waited out a short lease instead would fail on a machine slow enough to lose it
+/// early.
+pub async fn leases_run_out(pool: &PgPool) {
+    sqlx::query(
+        "UPDATE submissions SET lease_until = now() - interval '1 second'
+         WHERE lease_until IS NOT NULL",
+    )
+    .execute(pool)
+    .await
+    .expect("leases run out");
+}
+
 /// Moves a freshly made row to `active` (each table starts at `pending` or `prepared`).
 async fn activate(pool: &PgPool, table: &str, id: Uuid) {
     // `table` is one of this module's own literals, never input.

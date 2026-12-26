@@ -23,15 +23,29 @@ use lg_engine::organisation_api::{
 };
 use lg_rail::{LedgerError, Rail, UnknownKind};
 use lg_store::{PgPool, instruments};
+use lg_testkit::db::leases_run_out;
 use lg_testkit::{FakeAuthority, FakeRail, Opening, TestAgentKey, TestOrgKey};
 
 const MINUTES: Duration = Duration::from_secs(600);
-/// Longer than the tests' 100 ms lease, so a sender that held a submission has let go.
-const LEASE_RUNS_OUT: Duration = Duration::from_millis(150);
+/// Longer than any test: a lease ends when the test says so ([`leases_run_out`]).
+const LEASE: Duration = Duration::from_secs(150);
 const DSO: &str = "DSO::1220dso";
 
 fn pepper() -> Pepper {
     Pepper::new(1, vec![42; 32]).unwrap()
+}
+
+fn engine(
+    pool: &PgPool,
+    ledger: &FakeAuthority,
+    request_ttl: Duration,
+) -> Onboarding<FakeAuthority> {
+    let settings = Settings {
+        request_ttl,
+        lease: LEASE,
+        instance: "test-api".to_owned(),
+    };
+    Onboarding::new(pool.clone(), ledger.clone(), pepper(), settings)
 }
 
 /// An organisation with an open account, and the engine it talks to.
@@ -48,33 +62,20 @@ struct Org {
 
 impl Org {
     async fn new(pool: &PgPool) -> Org {
-        Org::with_ttl(pool, MINUTES).await
-    }
-
-    /// Its signing requests wait `request_ttl`, except the one that opened its account.
-    async fn with_ttl(pool: &PgPool, request_ttl: Duration) -> Org {
         let rail = Arc::new(FakeRail::new("c8-validator::1220c8"));
         let ledger = FakeAuthority::over(rail.clone());
-        let engine = |ttl| {
-            let settings = Settings {
-                request_ttl: ttl,
-                lease: Duration::from_millis(100),
-                instance: "test-api".to_owned(),
-            };
-            Onboarding::new(pool.clone(), ledger.clone(), pepper(), settings)
-        };
-        let opening = engine(MINUTES);
+        let engine = engine(pool, &ledger, MINUTES);
         let issued =
             admin::create_organisation(pool, &pepper(), "Acme", "ops@acme.example", KeyMode::Test)
                 .await
                 .unwrap();
-        let owner = opening.authenticate(&issued.api_key).await.unwrap();
+        let owner = engine.authenticate(&issued.api_key).await.unwrap();
         let key = TestOrgKey::new(3);
         let request = OpenAccount {
             rail: "canton".to_owned(),
             public_key_hex: key.public_hex(),
         };
-        let account = opening.open_account(&owner, request).await.unwrap();
+        let account = engine.open_account(&owner, request).await.unwrap();
         let mut conn = pool.acquire().await.unwrap();
         instruments::list_canton(&mut conn, "CC", DSO, "Amulet", 10)
             .await
@@ -82,8 +83,8 @@ impl Org {
         let org = Org {
             pool: pool.clone(),
             rail,
-            ledger: ledger.clone(),
-            engine: engine(request_ttl),
+            ledger,
+            engine,
             owner,
             key,
             account_id: account.rail_account_id,
@@ -91,6 +92,11 @@ impl Org {
         };
         org.sign(&account.signing_request.unwrap()).await.unwrap();
         org
+    }
+
+    /// From now on its signing requests wait `ttl` for their signature.
+    fn requests_wait(&mut self, ttl: Duration) {
+        self.engine = engine(&self.pool, &self.ledger, ttl);
     }
 
     async fn sign(&self, request: &SigningRequestView) -> Result<SigningRequestView, OrgError> {
@@ -389,11 +395,22 @@ async fn agt_04_one_key_has_one_live_delegation_and_a_registration_is_all_or_not
 
 #[sqlx::test(migrator = "lg_store::MIGRATOR")]
 async fn agt_05_an_expired_or_refused_registration_can_be_made_again(pool: PgPool) {
-    let org = Org::with_ttl(&pool, Duration::from_millis(150)).await;
+    let mut org = Org::new(&pool).await;
+    // With no time to wait, the request has expired by the time it is answered.
+    org.requests_wait(Duration::ZERO);
     let expired = org.register(research_llm(7)).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(expired.signing_request, None);
+    org.requests_wait(MINUTES);
+    let id: String = sqlx::query_scalar(
+        "SELECT id::text FROM signing_requests WHERE purpose = 'register_agent'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let request = org.engine.signing_request(&org.owner, &id).await.unwrap();
+    assert_eq!(request.status, RequestStatus::Expired);
     assert!(matches!(
-        org.sign(&expired.signing_request.unwrap()).await,
+        org.sign(&request).await,
         Err(OrgError::Conflict(_))
     ));
 
@@ -506,7 +523,7 @@ async fn agt_08_a_signed_action_whose_answer_was_lost_is_finished_once_by_a_read
         org.ledger.clone(),
         pepper(),
         Settings {
-            lease: Duration::from_millis(100),
+            lease: LEASE,
             instance: "test-worker".to_owned(),
             ..Settings::default()
         },
@@ -519,7 +536,7 @@ async fn agt_08_a_signed_action_whose_answer_was_lost_is_finished_once_by_a_read
     assert_eq!(sent.status, RequestStatus::Submitted);
     let while_leased = org.agent(&lost.agent_id).await;
     assert_eq!(while_leased.status, AgentStatus::Pending);
-    tokio::time::sleep(LEASE_RUNS_OUT).await;
+    leases_run_out(&pool).await;
     assert_eq!(org.agent(&lost.agent_id).await.status, AgentStatus::Active);
     assert_eq!(org.ledger.executions().len(), 1, "never sent twice");
 
@@ -529,7 +546,7 @@ async fn agt_08_a_signed_action_whose_answer_was_lost_is_finished_once_by_a_read
     let request = stalled.signing_request.unwrap();
     org.sign(&request).await.unwrap();
     assert_eq!(worker.run().await, Ok(Progress::default()), "still leased");
-    tokio::time::sleep(LEASE_RUNS_OUT).await;
+    leases_run_out(&pool).await;
     org.ledger.will(Opening::Allocates);
     assert_eq!(worker.run().await.unwrap().done, 1);
     assert_eq!(
@@ -555,7 +572,7 @@ async fn agt_08_a_signed_action_whose_answer_was_lost_is_finished_once_by_a_read
         (stopped.status, stopped.signing_request),
         (AgentStatus::Revoked, None)
     );
-    tokio::time::sleep(LEASE_RUNS_OUT).await;
+    leases_run_out(&pool).await;
     let known = org.revoke(&raced.agent_id).await.unwrap();
     assert_eq!(known.status, AgentStatus::Revoked);
     assert_eq!(known.signing_request.unwrap().purpose, Purpose::RevokeAgent);

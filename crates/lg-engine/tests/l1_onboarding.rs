@@ -16,11 +16,12 @@ use lg_engine::organisation_api::{
 use lg_store::ids::{OrganisationId, SubmissionId};
 use lg_store::submissions::{self, Status};
 use lg_store::{PgPool, Uuid};
+use lg_testkit::db::leases_run_out;
 use lg_testkit::{FakeAuthority, Opening, TestOrgKey};
 
 const MINUTES: Duration = Duration::from_secs(600);
-/// Longer than the tests' 300 ms lease, so a sender that held a submission has let go.
-const LEASE_RUNS_OUT: Duration = Duration::from_millis(400);
+/// Longer than any test: a lease ends when the test says so ([`leases_run_out`]).
+const LEASE: Duration = Duration::from_secs(150);
 
 fn pepper() -> Pepper {
     Pepper::new(1, vec![42; 32]).unwrap()
@@ -33,7 +34,7 @@ fn engine(
 ) -> Onboarding<FakeAuthority> {
     let settings = Settings {
         request_ttl,
-        lease: Duration::from_millis(300),
+        lease: LEASE,
         instance: "test-api".to_owned(),
     };
     Onboarding::new(pool.clone(), ledger.clone(), pepper(), settings)
@@ -489,7 +490,7 @@ async fn acc_02_an_outcome_still_unknown_is_finished_on_the_next_read(pool: PgPo
         AccountStatus::Pending,
         "the sender still holds it"
     );
-    tokio::time::sleep(LEASE_RUNS_OUT).await;
+    leases_run_out(&pool).await;
     let account = engine
         .rail_account(&owner, &account.rail_account_id)
         .await
@@ -513,7 +514,7 @@ async fn acc_02_an_outcome_still_unknown_is_finished_on_the_next_read(pool: PgPo
         .await
         .unwrap();
     ledger.will(Opening::Allocates);
-    tokio::time::sleep(LEASE_RUNS_OUT).await;
+    leases_run_out(&pool).await;
     let finished = engine
         .signing_request(&other, &request.signing_request_id)
         .await

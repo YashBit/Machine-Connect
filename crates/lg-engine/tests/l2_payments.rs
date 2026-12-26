@@ -19,22 +19,37 @@ use lg_core::{Amount, PaymentId, PaymentStatus, Reason};
 use lg_engine::payments::{Payments, Settings};
 use lg_rail::{LedgerError, Rail, RejectionKind, UnknownKind};
 use lg_store::{PgPool, agents};
-use lg_testkit::db::cc;
+use lg_testkit::db::{cc, leases_run_out};
 use lg_testkit::{FakeRail, SubmitFault};
 
-/// Longer than the tests' 200 ms lease, so a worker that died has let go.
-const LEASE_RUNS_OUT: Duration = Duration::from_millis(250);
+/// Longer than any test: a lease ends when the test says so ([`leases_run_out`]).
+const LEASE: Duration = Duration::from_secs(150);
 /// A give-up age no test's batch reaches.
 const NEVER: Duration = Duration::from_secs(3600);
 
 fn worker(firm: &Firm, give_up_after: Duration) -> Payments<Arc<FakeRail>> {
     let settings = Settings {
-        lease: Duration::from_millis(200),
+        lease: LEASE,
         recheck: Duration::from_millis(1),
         give_up_after,
         instance: "test-worker".to_owned(),
     };
     Payments::new(firm.pool.clone(), firm.rail.clone(), settings)
+}
+
+/// Has `worker` send what waits, and stops it once the batch has left it, before any
+/// answer: the ledger must be told to stay silent.
+async fn dies_sending(firm: &Firm, worker: &Payments<Arc<FakeRail>>) {
+    let sent = firm.rail.submissions().len();
+    let has_left = async {
+        while firm.rail.submissions().len() == sent {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        answered = worker.send_due() => panic!("the ledger answered: {answered:?}"),
+        () = has_left => {}
+    }
 }
 
 /// Admits a payment of `whole` CC by the firm's own agent.
@@ -379,12 +394,11 @@ async fn rcn_02_a_worker_that_dies_at_any_point_leaves_no_payment_paid_twice_or_
         let id = pay(&firm, 10, nonce).await;
         let committed = fault == SubmitFault::SilentAfterCommit;
         firm.rail.fail_next_submit(fault);
-        let died = tokio::time::timeout(Duration::from_millis(100), patient.send_due()).await;
-        assert!(died.is_err());
+        dies_sending(&firm, &patient).await;
         assert_eq!(state(&firm, &id).await, is("draining"));
         // While the dead worker's lease stands, no one touches the batch.
         assert_eq!(done_waiting.settle_due().await.unwrap().done, 0);
-        tokio::time::sleep(LEASE_RUNS_OUT).await;
+        leases_run_out(&pool).await;
 
         // If the ledger has it, it settles at once. If not, it waits as long as the
         // command could still arrive, and only then goes back.
