@@ -21,6 +21,21 @@ class AgentKeyError(ValueError):
     """Why a key or a key file can't be used."""
 
 
+def read_secret(path) -> str:
+    """The secret in `path`, as hex. Refuses a file others can read."""
+    path = Path(path)
+    if os.name == "posix" and path.stat().st_mode & 0o077:
+        raise AgentKeyError(f"{path} must be readable only by its owner (chmod 600)")
+    return path.read_text(encoding="ascii")
+
+
+def write_secret(path, secret: bytes) -> None:
+    """Writes `secret` as hex to a new file `path`, mode 0600. Never overwrites a file."""
+    fd = os.open(Path(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as file:
+        file.write(secret.hex() + "\n")
+
+
 class AgentKey:
     """An agent's private key."""
 
@@ -53,17 +68,11 @@ class AgentKey:
     @classmethod
     def load(cls, path) -> "AgentKey":
         """The key in `path`. Refuses a file others can read."""
-        path = Path(path)
-        if os.name == "posix" and path.stat().st_mode & 0o077:
-            raise AgentKeyError(f"{path} must be readable only by its owner (chmod 600)")
-        return cls.from_secret_hex(path.read_text(encoding="ascii"))
+        return cls.from_secret_hex(read_secret(path))
 
     def save(self, path) -> None:
         """Writes the secret to a new file `path`, mode 0600. Never overwrites a file."""
-        secret = self._key.private_numbers().private_value.to_bytes(32, "big").hex()
-        fd = os.open(Path(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="ascii") as file:
-            file.write(secret + "\n")
+        write_secret(path, self._key.private_numbers().private_value.to_bytes(32, "big"))
 
     def public_key_der_hex(self) -> str:
         """The public key as Liquid Gate registers it: hex of a DER SubjectPublicKeyInfo,
