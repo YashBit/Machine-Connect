@@ -42,6 +42,8 @@ curl -sf -X POST "$LG_L4_WALLET_URL/v0/wallet/tap" \
 ```
 
 The amount is in dollars; the wallet receives its worth in Canton Coin.
+For about a minute after a fresh start this can answer 429 ("Traffic balance below reserved
+traffic amount"), until the validator's first traffic arrives: try again.
 
 **Development only.** LocalNet's tokens are signed with the public secret `unsafe`, so
 whoever reaches a port controls the ledger. That is why every port listens on this machine
