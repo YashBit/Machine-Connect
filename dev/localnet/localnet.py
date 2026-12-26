@@ -248,9 +248,9 @@ def set_up() -> dict[str, str]:
         "CANTON_USER_ID": LEDGER_USER,
         "CANTON_TOKEN": token(LEDGER_USER),
         "CANTON_REGISTRY_URL": SCAN,
-        # For tests: the validator's own API (tapping Canton Coin, transfer preapprovals).
-        "LOCALNET_VALIDATOR_URL": VALIDATOR,
-        "LOCALNET_VALIDATOR_TOKEN": token(WALLET_USER),
+        # For the L4 tests: the provider's wallet, which can tap Canton Coin.
+        "LG_L4_WALLET_URL": f"{VALIDATOR}/api/validator",
+        "LG_L4_WALLET_TOKEN": token(WALLET_USER),
         # What lnt_01 reads (crates/lg-canton/tests/l4_localnet.rs).
         "LG_LEDGER_URL": PARTICIPANT,
         "LG_LEDGER_TOKEN": token(LEDGER_USER),

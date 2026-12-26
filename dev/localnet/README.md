@@ -32,12 +32,12 @@ provider's party and every party Liquid Gate opens.
    any party. It is also a participant admin, so it can open external parties.
 3. Uploads and vets C8's DAR (`third_party/c8`) on the provider's participant.
 4. Writes `dev/localnet/localnet.env` (ignored by git): the `CANTON_*` settings the API
-   reads, `LG_LEDGER_*` for LNT-01, and `LOCALNET_VALIDATOR_URL` with
-   `LOCALNET_VALIDATOR_TOKEN` for the provider's wallet, which can tap Canton Coin:
+   reads, `LG_LEDGER_*` for LNT-01, and `LG_L4_WALLET_URL` with `LG_L4_WALLET_TOKEN` for
+   the provider's wallet, which can tap Canton Coin:
 
 ```bash
-curl -sf -X POST "$LOCALNET_VALIDATOR_URL/api/validator/v0/wallet/tap" \
-  -H "Authorization: Bearer $LOCALNET_VALIDATOR_TOKEN" \
+curl -sf -X POST "$LG_L4_WALLET_URL/v0/wallet/tap" \
+  -H "Authorization: Bearer $LG_L4_WALLET_TOKEN" \
   -H 'Content-Type: application/json' -d '{"amount":"100.0"}'
 ```
 
