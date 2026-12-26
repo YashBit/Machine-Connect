@@ -2,7 +2,7 @@
 
 > **Next chat: before anything else, ask Yash for the repo zip** and wait for it. Do not
 > write code from memory or from this file alone. Yash makes the zip from the branch
-> being worked on (milestone 10: `v1-m10/sdk`, made from `skeleton`):
+> being worked on (milestone 10: `v1-m10/sdk`, made from `main`):
 >
 > ```bash
 > cd "$(git rev-parse --show-toplevel)" && git switch v1-m10/sdk \
@@ -50,8 +50,8 @@ everything that needs no one else is done
   and what changed.
 - **C8 (D82):** questions for C8 are collected in §6 and sent in one
   message once we've done all we can without them.
-- Git: default branch `skeleton`; branches `v1-m<N>/<topic>`; tags `v0.1.0-m<N>`;
-  Conventional Commits. CI runs on pull requests and pushes to `skeleton` only, so open a
+- Git: default branch `main`; branches `v1-m<N>/<topic>`; tags `v0.1.0-m<N>`;
+  Conventional Commits. CI runs on pull requests and pushes to `main` only, so open a
   **draft PR** with a branch's first commit. Merge with a merge commit.
 - The eight principles (`CONTRIBUTING.md` §1) apply; Yash asks for DRY and separation of
   concerns in particular. Archcheck stays as it is.

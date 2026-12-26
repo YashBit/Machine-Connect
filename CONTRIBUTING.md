@@ -21,15 +21,15 @@ failure classes, no floats, …) are in `docs/BUILD_README.md` §5. They apply t
 
 ## 2. Branches, commits, versions
 
-- `skeleton` is the default branch and is always green. Each milestone works on branches
+- `main` is the default branch and is always green. Each milestone works on branches
   cut from it, named `v1-m<N>/<topic>` (e.g. `v1-m4/lg-store`, `v1-m4/lg-store-2`).
 - Open a **draft pull request** as soon as a branch has its first commit: CI runs on pull
-  requests and on pushes to `skeleton` only (D46). Mark it ready when the milestone's last
+  requests and on pushes to `main` only (D46). Mark it ready when the milestone's last
   piece is in, and merge with a merge commit.
 - Commits follow Conventional Commits: `feat(lg-store): …`, `test(lg-store): …`,
   `docs: …`, `chore: …`.
 - The workspace version is `0.1.0` throughout v0.1. When milestone N is done, its merge
-  commit on `skeleton` is tagged `v0.1.0-m<N>`. `v0.1.0` is tagged when milestone 11 (the
+  commit on `main` is tagged `v0.1.0-m<N>`. `v0.1.0` is tagged when milestone 11 (the
   testbed) is done. Milestone numbers are those in `docs/BUILD_README.md` §7.
 
 ## 3. A milestone is done when

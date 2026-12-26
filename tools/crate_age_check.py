@@ -7,7 +7,7 @@ default). Each new version's publish date comes from crates.io, one request a se
 as its data access policy asks. Standard library only; needs network access.
 
     python3 tools/crate_age_check.py                  # compare with HEAD
-    python3 tools/crate_age_check.py --since skeleton # compare with another revision
+    python3 tools/crate_age_check.py --since main     # compare with another revision
 """
 
 import argparse
